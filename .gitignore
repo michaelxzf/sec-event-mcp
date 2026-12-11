@@ -12,4 +12,6 @@ data/**/events.jsonl
 data/ui_interactions.jsonl
 data/*_state.json
 results/*.json
+results/*.html
+results/*.md
 !.gitkeep
