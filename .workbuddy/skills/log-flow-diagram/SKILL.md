@@ -29,7 +29,7 @@ At the end of the flow, or whenever the ordered analysis chain needs to be shown
 ## Run
 
 ```bash
-SEC_EVENT_WEB_PASSWORD=<password> python3 .workbuddy/skills/log-flow-diagram/scripts/run_stage.py
+SEC_EVENT_WEB_PASSWORD=<password> python3 .workbuddy/skills/log-flow-diagram/scripts/draw_flow.py
 ```
 
 The whole ordered flow (all 10 stages into one JSON) is

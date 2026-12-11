@@ -321,6 +321,32 @@ python3 -m http.server 8932 --directory results   # open http://127.0.0.1:8932/l
 Each skill also has `scripts/run_stage.py` (stage 10: `scripts/draw_flow.py`) to
 run its own stage and write `results/logflow_<stage>.json`.
 
+### Five-slide deck per skill
+
+`scripts/build_flow_deck.js` builds a 50-slide deck — **five diagram-driven slides
+per skill/stage** — from the regenerated flow data and the skill docs:
+
+1. Position and purpose (10-stage pipeline with the current stage highlighted)
+2. How it works (numbered process diagram, interpretation and guardrails)
+3. Live results (chart from real stage metrics plus four KPI callouts)
+4. Vendor mapping (Datadog / canonical stage / Splunk with translation strip)
+5. Output and handoff (published JSON contract, next stage, regenerate command)
+
+```bash
+python3 -m sec_event_mcp.logflow --output results/logflow.json
+for s in .workbuddy/skills/log-*; do
+  f="$s/scripts/run_stage.py"; [ -f "$f" ] || f="$s/scripts/draw_flow.py"
+  python3 "$f" >/dev/null
+done
+python3 .workbuddy/skills/log-flow-diagram/scripts/draw_flow.py
+NODE_PATH=<dir-with-pptxgenjs>/node_modules node scripts/build_flow_deck.js
+```
+
+Output: `results/logflow_skills_deck.pptx` (generated, gitignored). Requires
+`pptxgenjs` on `NODE_PATH`; every number, field name and vendor analogue in the
+deck comes from `results/logflow*.json` and `.workbuddy/skills/*/SKILL.md`, so
+regenerating the flow regenerates the slides.
+
 ## Export / log downloads
 
 The `Export` view (`⤓ Export` in the sidebar, `⤓ Download logs` in the topbar) exists
