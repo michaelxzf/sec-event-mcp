@@ -65,6 +65,7 @@ code { font-family: var(--mono); background: var(--card-2); padding: 2px 6px; bo
 .btn.ghost { background: var(--card-2); color: var(--text); border: 1px solid var(--border); font-weight: 500; }
 .btn.ghost:hover { border-color: var(--accent); color: var(--accent); }
 .btn-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+a.tag { text-decoration: none; }
 .tag { font: 500 11px var(--mono); color: var(--accent); background: rgba(56,217,192,.1); border: 1px solid rgba(56,217,192,.25); padding: 4px 9px; border-radius: 20px; }
 .badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 20px; }
 .badge.genuine { color: var(--genuine); background: rgba(47,211,154,.12); border: 1px solid rgba(47,211,154,.3); }

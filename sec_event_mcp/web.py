@@ -5,13 +5,18 @@ Run with: python3 -m uvicorn sec_event_mcp.web:app --host 127.0.0.1 --port 8088
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
+import hashlib
+import hmac
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
 
-from fastapi import Body, FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
@@ -33,6 +38,52 @@ SCRIPTS = {
     "polldemo": "scripts/poll_demo.py",
 }
 SERVER_ACTIONS = {"start": "scripts/start_servers.sh", "stop": "scripts/stop_servers.sh"}
+AUTH_REALM = 'Basic realm="Security Event MCP Control Panel"'
+SESSION_COOKIE = "sec_event_mcp_session"
+
+
+def session_token(password: str) -> str:
+    return hmac.new(password.encode(), b"sec-event-mcp-session-v1", hashlib.sha256).hexdigest()
+
+
+@app.middleware("http")
+async def require_auth(request: Request, call_next):
+    """Basic auth or session cookie for public exposure; fails closed if unset."""
+    auth = load_settings()["web"]["auth"]
+    if not auth["enabled"] or request.url.path == "/login":
+        return await call_next(request)
+    password = os.environ.get("SEC_EVENT_WEB_PASSWORD")
+    if not password:
+        return JSONResponse(status_code=503, content={"detail": "web auth is enabled but SEC_EVENT_WEB_PASSWORD is unset"})
+    username = os.environ.get("SEC_EVENT_WEB_USER") or auth["username"]
+    cookie = request.cookies.get(SESSION_COOKIE, "")
+    if cookie and hmac.compare_digest(cookie, session_token(password)):
+        return await call_next(request)
+    header = request.headers.get("authorization", "")
+    if not header.startswith("Basic "):
+        return Response(status_code=401, headers={"WWW-Authenticate": AUTH_REALM})
+    try:
+        supplied_user, supplied_password = base64.b64decode(header[6:]).decode().split(":", 1)
+    except (binascii.Error, UnicodeDecodeError, ValueError):
+        return Response(status_code=401, headers={"WWW-Authenticate": AUTH_REALM})
+    if not (hmac.compare_digest(supplied_user, username)
+            and hmac.compare_digest(supplied_password, password)):
+        return Response(status_code=401, headers={"WWW-Authenticate": AUTH_REALM})
+    return await call_next(request)
+
+
+@app.get("/login")
+async def login(token: str = "") -> Response:
+    """One-click remote login: exchange the password for an HttpOnly session cookie."""
+    if not load_settings()["web"]["auth"]["enabled"]:
+        return RedirectResponse("/")
+    password = os.environ.get("SEC_EVENT_WEB_PASSWORD", "")
+    if not password or not hmac.compare_digest(token, password):
+        return Response(status_code=401, headers={"WWW-Authenticate": AUTH_REALM})
+    response = RedirectResponse("/", status_code=302)
+    response.set_cookie(SESSION_COOKIE, session_token(password), httponly=True,
+                        samesite="lax", max_age=7 * 24 * 3600)
+    return response
 
 
 @app.get("/")
@@ -69,6 +120,9 @@ def _config_view() -> dict[str, Any]:
         "derived": {
             "root": str(ROOT),
             "config_path": str(CONFIG_PATH),
+            "public_url": settings["web"]["public_url"],
+            "web_auth": {"enabled": settings["web"]["auth"]["enabled"],
+                         "username": settings["web"]["auth"]["username"]},
             "endpoints": endpoints(settings),
             "launch_plan": launch_plan(settings),
             "schemas": _schemas(settings),
@@ -173,7 +227,8 @@ async def status() -> dict[str, Any]:
     return {
         "connectors": list(states), "servers": servers,
         "totals": {"total": sum(totals.values()), "by_verdict": totals},
-        "web": settings["web"], "version": __version__,
+        "web": settings["web"], "public_url": settings["web"]["public_url"],
+        "version": __version__,
         "github_repo": settings["github_repo"],
         "reports": [p.name for p in sorted(resolve(settings["results_dir"]).glob("*.json"))]
         if resolve(settings["results_dir"]).exists() else [],

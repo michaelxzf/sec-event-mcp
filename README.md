@@ -69,7 +69,28 @@ API: `GET/PUT /api/config`, `POST /api/config/reset`, `GET /api/status`,
 `POST /api/test/{smoke,generate100,final,polldemo}`,
 `POST /api/servers/{start,stop,restart}`, `GET /api/logs`.
 
-The panel also binds to `127.0.0.1`. From a laptop:
+## Public / remote access
+
+`web.host` is `0.0.0.0` in the shipped config, so the panel is served on the VM's
+public IP (`web.public_url`, default `http://43.173.160.204:8088`). Because the API
+can start/stop servers, edit config and run tests, `web.auth.enabled` is `true` and
+**all** routes (UI, static files and API) require HTTP Basic auth. The middleware
+fails closed with 503 if `SEC_EVENT_WEB_PASSWORD` is unset.
+
+Credentials live outside the repository in `config/web.auth.env` (gitignored):
+
+```bash
+printf 'SEC_EVENT_WEB_USER=admin\nSEC_EVENT_WEB_PASSWORD=<strong-password>\n' > config/web.auth.env
+chmod 600 config/web.auth.env
+./scripts/start_web.sh
+```
+
+`start_web.sh` sources that file and validates the config before launching uvicorn.
+Open `http://<public-ip>:8088` and enter the Basic credentials, or use the one-click
+link `http://<public-ip>:8088/login?token=<password>` which sets an HttpOnly session
+cookie and redirects to the panel (no auth dialog, works with relative API fetches).
+The MCP connectors themselves remain bound to `127.0.0.1`; only the control plane is
+public. If loopback-only access is preferred, set `web.host` to `127.0.0.1` and use:
 
 ```bash
 ssh -L 8088:127.0.0.1:8088 user@host   # then open http://127.0.0.1:8088

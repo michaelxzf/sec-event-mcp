@@ -73,7 +73,9 @@ function settingsGroups(s) {
     title: 'General', hint: 'Project identity, paths, binding and MCP surface',
     fields: [text('project'), text('version'), text('github_repo'), text('host'),
       text('data_dir'), text('results_dir'), text('pids_dir'), num('seed'),
-      text('web.host'), num('web.port'), csv('transports'), csv('tools'), csv('resources')],
+      text('web.host'), num('web.port'), text('web.public_url'),
+      {path: 'web.auth.enabled', type: 'bool'}, text('web.auth.username'),
+      csv('transports'), csv('tools'), csv('resources')],
   }];
   for (const [name, cfg] of Object.entries(s.connectors)) {
     groups.push({
@@ -184,7 +186,8 @@ function renderDashboard() {
   $('#split-note').textContent = `Configured target: ${s.generation.false_positive} false positive (1/3) and ${s.generation.true_positive} genuine (2/3) out of ${s.generation.total}.`;
 
   const summary = {
-    host: s.host, web: `${s.web.host}:${s.web.port}`, seed: s.seed,
+    host: s.host, web: `${s.web.host}:${s.web.port}`, public_url: s.web.public_url,
+    'web.auth': `${s.web.auth.enabled ? 'enabled' : 'disabled'} (${s.web.auth.username})`, seed: s.seed,
     data_dir: s.data_dir, results_dir: s.results_dir, pids_dir: s.pids_dir,
     'generation.total': s.generation.total,
     'generation.false_positive': s.generation.false_positive,
@@ -206,6 +209,9 @@ function renderDashboard() {
   }</tbody></table>`;
 
   $('#launch-chips').innerHTML = derived.launch_plan.map((p) => `<div class="chip"><b>${esc(p.name)}</b> : ${p.port}<span>${esc(p.connector)} · ${esc(p.transport)}</span></div>`).join('');
+  const link = $('#public-link');
+  link.href = STATUS.public_url || '#';
+  link.textContent = STATUS.public_url ? `public: ${STATUS.public_url.replace(/^https?:\/\//, '')} ↗` : 'loopback only';
   const live = $('#live-indicator');
   live.className = `live ${online ? 'ok' : ''}`;
   live.innerHTML = `<span class="dot"></span> ${online} / ${connectors.length} connectors online`;

@@ -3,6 +3,8 @@ __pycache__/
 .venv/
 .pids/
 .DS_Store
+config/web.auth.env
+config/web.auth.json
 *.log
 data/**/events.jsonl
 results/*.json

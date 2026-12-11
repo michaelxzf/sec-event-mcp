@@ -19,7 +19,8 @@ DEFAULTS: dict[str, Any] = {
     "results_dir": "results",
     "pids_dir": ".pids",
     "seed": 20261211,
-    "web": {"host": "127.0.0.1", "port": 8088},
+    "web": {"host": "127.0.0.1", "port": 8088, "public_url": "",
+            "auth": {"enabled": False, "username": "admin"}},
     "transports": list(TRANSPORTS),
     "tools": ["health", "describe_schema", "generate_event", "generate_batch",
               "poll_events", "stats", "reset"],
@@ -101,6 +102,11 @@ def validate(settings: dict[str, Any]) -> None:
     web_port = settings["web"]["port"]
     if not isinstance(web_port, int) or not 1024 <= web_port <= 65535:
         raise ValueError("web.port must be an integer port in 1024..65535")
+    auth = settings["web"]["auth"]
+    if auth["enabled"] and not auth["username"]:
+        raise ValueError("web.auth.username is required when auth is enabled")
+    if auth["enabled"] and not os.environ.get("SEC_EVENT_WEB_PASSWORD"):
+        raise ValueError("SEC_EVENT_WEB_PASSWORD must be set when web.auth.enabled is true")
 
 
 def save_settings(settings: dict[str, Any]) -> dict[str, Any]:

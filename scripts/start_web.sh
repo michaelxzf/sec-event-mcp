@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
 # Start the control panel using the host/port from config/settings.json.
+# Public deployments load credentials from config/web.auth.env (gitignored, mode 600).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+AUTH_FILE="$ROOT/config/web.auth.env"
+if [[ -f "$AUTH_FILE" ]]; then
+  set -a
+  . "$AUTH_FILE"
+  set +a
+fi
+python3 -c 'from sec_event_mcp.config import load_settings, validate; validate(load_settings())'
 read -r HOST PORT PIDS < <(python3 -c 'from sec_event_mcp.config import load_settings, resolve; s = load_settings(); print(s["web"]["host"], s["web"]["port"], resolve(s["pids_dir"]))')
 mkdir -p "$PIDS"
 if [[ -f "$PIDS/web.pid" ]] && kill -0 "$(cat "$PIDS/web.pid")" 2>/dev/null; then

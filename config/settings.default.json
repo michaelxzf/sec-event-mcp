@@ -8,8 +8,13 @@
   "pids_dir": ".pids",
   "seed": 20261211,
   "web": {
-    "host": "127.0.0.1",
-    "port": 8088
+    "host": "0.0.0.0",
+    "port": 8088,
+    "public_url": "http://43.173.160.204:8088",
+    "auth": {
+      "enabled": true,
+      "username": "admin"
+    }
   },
   "transports": ["stdio", "sse", "streamable-http"],
   "tools": ["health", "describe_schema", "generate_event", "generate_batch", "poll_events", "stats", "reset"],
