@@ -13,7 +13,7 @@
     "public_url": "http://43.173.160.204:8088",
     "auth": {
       "enabled": true,
-      "username": "admin"
+      "username": "mike"
     }
   },
   "transports": ["stdio", "sse", "streamable-http"],

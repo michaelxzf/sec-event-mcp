@@ -80,7 +80,7 @@ fails closed with 503 if `SEC_EVENT_WEB_PASSWORD` is unset.
 Credentials live outside the repository in `config/web.auth.env` (gitignored):
 
 ```bash
-printf 'SEC_EVENT_WEB_USER=admin\nSEC_EVENT_WEB_PASSWORD=<strong-password>\n' > config/web.auth.env
+printf 'SEC_EVENT_WEB_USER=mike\nSEC_EVENT_WEB_PASSWORD=<strong-password>\n' > config/web.auth.env
 chmod 600 config/web.auth.env
 ./scripts/start_web.sh
 ```
