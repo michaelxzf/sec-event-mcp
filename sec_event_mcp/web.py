@@ -19,8 +19,10 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__
+from . import __version__, cls_client, cls_stream
 from .client import TRANSPORTS, call, connect, poll_all
+from mcp import ClientSession
+from mcp.client.streamable_http import streamablehttp_client
 from .config import (CONFIG_PATH, ROOT, endpoints, launch_plan, load_settings,
                      resolve, save_settings, validate)
 from .core import (FALSE_POSITIVE, TRUE_POSITIVE, EventStore, FP_SCENARIOS,
@@ -300,6 +302,103 @@ async def poll_flow_demo() -> dict[str, Any]:
         raise HTTPException(status_code=504, detail="poll demo timed out") from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"poll demo failed: {exc}") from exc
+
+
+async def _mcp_tools(url: str) -> dict[str, Any]:
+    try:
+        async with asyncio.timeout(8):
+            async with streamablehttp_client(url) as (read, write, _):
+                async with ClientSession(read, write) as session:
+                    init = await session.initialize()
+                    tools = (await session.list_tools()).tools
+                    return {"online": True, "url": url,
+                            "server": init.serverInfo.name,
+                            "tools": [{"name": t.name, "description": (t.description or "")[:200],
+                                       "input_schema": t.inputSchema} for t in tools]}
+    except Exception as exc:
+        return {"online": False, "url": url, "error": str(exc), "tools": []}
+
+
+@app.get("/api/cls/status")
+async def cls_status() -> dict[str, Any]:
+    cfg = load_settings()["cls"]
+    port = cfg["mcp"]["port"]
+    official, first_party = await asyncio.gather(
+        _mcp_tools(f"http://127.0.0.1:{port}/mcp"),
+        _mcp_tools(f"http://127.0.0.1:{port + 1}/mcp"))
+    return {"status": cls_stream.status(),
+            "config": cfg, "official_mcp": official, "first_party_mcp": first_party}
+
+
+@app.post("/api/cls/ensure")
+async def cls_ensure() -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(cls_client.ensure_resources)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/cls/upload")
+async def cls_upload() -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(cls_stream.stream_once)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/cls/query")
+async def cls_query(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(
+            cls_client.search_logs,
+            payload.get("query", "*"), int(payload.get("minutes", 180)),
+            int(payload.get("limit", 50)), payload.get("sort", "desc"))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/cls/stream/{action}")
+async def cls_stream_action(action: str) -> dict[str, Any]:
+    if action not in ("start", "stop", "restart"):
+        raise HTTPException(status_code=404, detail="unknown action")
+    pids = resolve(load_settings()["pids_dir"]) / "cls-stream.pid"
+    if action == "stop" and pids.exists():
+        pid = int(pids.read_text().strip())
+        pids.unlink(missing_ok=True)
+        try:
+            os.kill(pid, 15)
+        except ProcessLookupError:
+            pass
+        return {"action": action, "stopped_pid": pid}
+    if action == "restart" and pids.exists():
+        pid = int(pids.read_text().strip())
+        pids.unlink(missing_ok=True)
+        try:
+            os.kill(pid, 15)
+        except ProcessLookupError:
+            pass
+    result = await _run(["bash", str(ROOT / "scripts/start_cls_stream.sh")], timeout=30)
+    return {"action": action, **result}
+
+
+@app.post("/api/cls/mcp/query")
+async def cls_mcp_query(payload: dict[str, Any] = Body(default={})) -> dict[str, Any]:
+    """Query CLS through the first-party MCP connector's cls_search_logs tool."""
+    url = f"http://127.0.0.1:{load_settings()['cls']['mcp']['port'] + 1}/mcp"
+    args = {"query": payload.get("query", "*"), "minutes": int(payload.get("minutes", 180)),
+            "limit": int(payload.get("limit", 50))}
+    try:
+        async with asyncio.timeout(30):
+            async with streamablehttp_client(url) as (read, write, _):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    result = await call(session, "cls_search_logs", args)
+                    return {"via": "MCP cls_search_logs", "url": url, "args": args,
+                            "result": result}
+    except Exception as exc:
+        subs = getattr(exc, "exceptions", None)
+        detail = "; ".join(f"{type(e).__name__}: {e}" for e in subs) if subs else f"{type(exc).__name__}: {exc}"
+        raise HTTPException(status_code=502, detail=detail) from exc
 
 
 @app.get("/api/events")

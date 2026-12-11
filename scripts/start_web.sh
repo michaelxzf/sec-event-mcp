@@ -4,12 +4,13 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-AUTH_FILE="$ROOT/config/web.auth.env"
-if [[ -f "$AUTH_FILE" ]]; then
-  set -a
-  . "$AUTH_FILE"
-  set +a
-fi
+for ENV_FILE in "$ROOT/config/web.auth.env" "$ROOT/config/cls.env"; do
+  if [[ -f "$ENV_FILE" ]]; then
+    set -a
+    . "$ENV_FILE"
+    set +a
+  fi
+done
 python3 -c 'from sec_event_mcp.config import load_settings, validate; validate(load_settings())'
 read -r HOST PORT PIDS < <(python3 -c 'from sec_event_mcp.config import load_settings, resolve; s = load_settings(); print(s["web"]["host"], s["web"]["port"], resolve(s["pids_dir"]))')
 mkdir -p "$PIDS"

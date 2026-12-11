@@ -5,6 +5,8 @@ __pycache__/
 .DS_Store
 config/web.auth.env
 config/web.auth.json
+config/cls.env
+.cls-mcp/
 *.log
 data/**/events.jsonl
 results/*.json

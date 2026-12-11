@@ -58,6 +58,21 @@
     "plan": { "elastic": 34, "splunk": 33, "wazuh": 33 },
     "false_positive_per_connector": { "elastic": 11, "splunk": 11, "wazuh": 11 }
   },
+  "cls": {
+    "enabled": true,
+    "region": "ap-guangzhou",
+    "endpoint": "https://ap-guangzhou.cls.tencentcs.com",
+    "logset_name": "sec-event-mcp-logset",
+    "topic_name": "sec-event-mcp-events",
+    "topic_id": "7d35edbd-ad89-45d1-86f7-405e2ebdac2b",
+    "period": 7,
+    "source": "43.173.160.204",
+    "auto_stream": true,
+    "poll_interval_seconds": 10,
+    "batch_size": 100,
+    "state_file": "data/cls_stream_state.json",
+    "mcp": { "port": 9100, "package": "cls-mcp-server@latest" }
+  },
   "polling": {
     "default_limit": 50,
     "page_sizes": { "elastic": 7, "splunk": 5, "wazuh": 100 },

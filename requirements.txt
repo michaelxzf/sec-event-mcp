@@ -1,1 +1,3 @@
 mcp==1.29.0
+tencentcloud-sdk-python-cls==3.1.223
+tencentcloud-cls-sdk-python==1.0.9

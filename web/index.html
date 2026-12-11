@@ -22,6 +22,7 @@
       <button class="nav-item" data-view="flow"><i>◎</i> Poll Flow</button>
       <button class="nav-item" data-view="events"><i>☰</i> Events</button>
       <button class="nav-item" data-view="tests"><i>✓</i> Tests &amp; Reports</button>
+      <button class="nav-item" data-view="cls"><i>☁</i> CLS</button>
       <button class="nav-item" data-view="servers"><i>▤</i> Servers &amp; Logs</button>
     </nav>
     <div class="sidebar-foot">
@@ -194,6 +195,43 @@
       </div>
       <div class="card"><div class="card-head"><h2>Reports</h2><button class="btn ghost" id="reports-refresh">↻ Load reports</button></div>
         <div class="grid-3" id="reports-grid"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-cls">
+      <div class="card">
+        <div class="card-head"><h2>Tencent Cloud CLS streaming</h2>
+          <div class="btn-row">
+            <button class="btn" id="cls-upload-now">↑ Upload pending now</button>
+            <button class="btn ghost" data-cls-action="start">Start auto-stream</button>
+            <button class="btn ghost" data-cls-action="stop">Stop</button>
+            <button class="btn ghost" data-cls-action="restart">Restart</button>
+            <button class="btn ghost" id="cls-ensure">Ensure topic/index</button>
+          </div>
+        </div>
+        <p class="muted">Generated events are flattened into CLS key-value fields and uploaded through the official <code>/structuredlog</code> SDK. A cursor per connector makes streaming restartable; queries use the <code>SearchLog</code> API (CQL / CQL|SQL) or MCP tools.</p>
+        <div class="kpis" id="cls-kpis"></div>
+        <div class="kv" id="cls-config"></div>
+        <pre class="console" id="cls-output">Stream actions will appear here.</pre>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h2>Query CLS</h2><span class="tag">SearchLog · CQL</span></div>
+          <form id="cls-query-form" class="form horizontal">
+            <label>Query<input type="text" name="query" value="*" spellcheck="false"></label>
+            <label>Window (min)<input type="number" name="minutes" value="180" min="1"></label>
+            <label>Limit<input type="number" name="limit" value="20" min="1"></label>
+            <button class="btn" type="submit">Query</button>
+            <button class="btn ghost" type="button" id="cls-mcp-query">Query via MCP</button>
+          </form>
+          <div id="cls-query-summary" class="muted"></div>
+          <div class="table-wrap"><table id="cls-query-table"></table></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>CLS MCP connectors</h2><span class="muted">query CLS through MCP</span></div>
+          <div id="cls-mcp-info"></div>
+          <pre class="console tall" id="cls-detail">Select a query result or MCP tool to inspect it.</pre>
+        </div>
       </div>
     </section>
 

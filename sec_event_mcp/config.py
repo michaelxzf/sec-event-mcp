@@ -26,6 +26,13 @@ DEFAULTS: dict[str, Any] = {
               "poll_events", "stats", "reset"],
     "resources": ["events://<connector>/recent"],
     "connectors": {},
+    "cls": {"enabled": False, "region": "ap-guangzhou",
+            "endpoint": "https://ap-guangzhou.cls.tencentcs.com",
+            "logset_name": "sec-event-mcp-logset", "topic_name": "sec-event-mcp-events",
+            "topic_id": "", "period": 7, "source": "127.0.0.1",
+            "auto_stream": False, "poll_interval_seconds": 10, "batch_size": 100,
+            "state_file": "data/cls_stream_state.json",
+            "mcp": {"port": 9100, "package": "cls-mcp-server@latest"}},
     "generation": {"total": 100, "false_positive": 33, "true_positive": 67,
                    "plan": {}, "false_positive_per_connector": {}},
     "polling": {"default_limit": 50, "page_sizes": {}, "transports": {}},
@@ -148,4 +155,10 @@ def launch_plan(settings: dict[str, Any] | None = None) -> list[dict[str, Any]]:
             plan.append({"name": f"{name}-{polled_via}", "connector": name,
                          "transport": polled_via,
                          "port": cfg["port"] if polled_via == "streamable-http" else cfg["sse_port"]})
+    cls = settings.get("cls", {})
+    if cls.get("enabled"):
+        port = cls["mcp"]["port"] + 1
+        plan.append({"name": "cls-mcp", "connector": "cls", "transport": "streamable-http",
+                     "port": port,
+                     "command": f"python3 -m sec_event_mcp.cls_mcp --transport streamable-http --port {port}"})
     return plan

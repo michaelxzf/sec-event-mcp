@@ -9,6 +9,12 @@
     "sec-events-wazuh": {
       "url": "http://127.0.0.1:8803/mcp"
     },
+    "cls-mcp-server-official": {
+      "url": "http://127.0.0.1:9100/mcp"
+    },
+    "sec-events-cls-query": {
+      "url": "http://127.0.0.1:9101/mcp"
+    },
     "sec-events-wazuh-stdio": {
       "command": "python3",
       "args": ["-m", "sec_event_mcp.server", "--connector", "wazuh", "--transport", "stdio"]

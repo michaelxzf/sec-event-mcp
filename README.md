@@ -159,6 +159,61 @@ Each step stores its request, compact response, note and duration. The demo is
 read-only and writes `results/poll_demo_report.json`; the UI shows the phase
 diagram, clickable timeline, step detail and per-connector cursor chains.
 
+## Tencent Cloud CLS: auto-stream + MCP query
+
+**Yes, CLS can be queried through MCP.** Tencent publishes the official
+[`cls-mcp-server`](https://github.com/Tencent/cls-mcp-server) (Apache-2.0, npm
+`cls-mcp-server`, docs: https://cloud.tencent.com/document/product/614/78982).
+It is query-only: `SearchLog`, `DescribeLogContext`, `TextToSearchLogQuery`,
+`DescribeIndex`, `DescribeLogHistogram`, `DescribeTopics`, metric/alarm tools and
+timestamp helpers (20 tools in v1.4.0). It does **not** upload logs. Upload is
+handled by `/structuredlog` via `tencentcloud-cls-sdk-python`; query by the Cloud
+API 3.0 `SearchLog` SDK (`tencentcloud-sdk-python-cls`).
+
+This project therefore runs both:
+
+| Piece | Where | What it does |
+| --- | --- | --- |
+| `sec_event_mcp/cls_client.py` | VM | idempotent logset/topic/index setup, flattened structured upload, CQL / CQL\|SQL `SearchLog` |
+| `sec_event_mcp/cls_stream.py` | VM | cursor-per-connector auto-stream daemon (configurable interval/batch), restartable state in `data/cls_stream_state.json` |
+| `sec_event_mcp/cls_mcp.py` | VM, `127.0.0.1:9101/mcp` | first-party MCP connector: `cls_search_logs`, `cls_describe_topics`, `cls_describe_index`, `cls_stream_status`, `cls_stream_once`, `cls_ensure_resources` |
+| official `cls-mcp-server` | VM, `127.0.0.1:9100/mcp` | 20 official query tools; started with `npx -y node@22` because the VM's Node 18 is below the package's >=20 requirement |
+| **CLS** view in the web UI | public panel | stream status/controls, CQL query form, results, MCP tool list, "Query via MCP" |
+
+Setup (credentials live only in `config/cls.env`, mode 600, gitignored; never in GitHub):
+
+```bash
+pip install -r requirements.txt
+printf 'TENCENTCLOUD_SECRET_ID=<id>\nTENCENTCLOUD_SECRET_KEY=<key>\n' > config/cls.env
+chmod 600 config/cls.env
+./scripts/start_servers.sh          # also starts the first-party CLS MCP connector
+./scripts/start_cls_mcp_server.sh   # official server, HTTP mode on cls.mcp.port
+./scripts/start_cls_stream.sh       # auto-stream daemon
+```
+
+Example queries (millisecond time window, 24 h in these examples because the
+generated dataset backdates timestamps):
+
+```bash
+python3 -m sec_event_mcp.cls_stream --status
+curl -X POST -u 'mike:<password>' -H 'Content-Type: application/json' \
+  -d '{"query":"* | SELECT verdict, count(*) as cnt GROUP BY verdict","minutes":1440}' \
+  http://43.173.160.204:8088/api/cls/query
+curl -X POST -u 'mike:<password>' -H 'Content-Type: application/json' \
+  -d '{"query":"verdict:false_positive","minutes":1440,"limit":5}' \
+  http://43.173.160.204:8088/api/cls/mcp/query
+```
+
+`mcp.example.json` lists both CLS MCP URLs. The dedicated CLS resources are
+logset `sec-event-mcp-logset` and topic `sec-event-mcp-events` in
+`ap-guangzhou`, with a full-text index plus key-value indexes on `verdict`,
+`scenario`, `connector`, `action`, `technique`, `uid`, `src_ip`, `user`,
+`message` and `event_json`.
+
+API: `GET /api/cls/status`, `POST /api/cls/ensure`, `POST /api/cls/upload`,
+`POST /api/cls/query`, `POST /api/cls/mcp/query`,
+`POST /api/cls/stream/{start,stop,restart}`.
+
 ## Notes
 
 * All events are synthetic; no real user, host or incident data is used.

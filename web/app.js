@@ -13,6 +13,7 @@ const TITLES = {
   flow: ['Poll Flow', 'Live MCP protocol conversation and cursor-based polling'],
   events: ['Events', 'Browse the generated dataset and native documents'],
   tests: ['Tests & Reports', 'Run the verification suite and inspect reports'],
+  cls: ['CLS', 'Auto-stream security events to Tencent Cloud CLS and query via MCP'],
   servers: ['Servers & Logs', 'Manage connector processes and inspect their logs'],
 };
 
@@ -100,6 +101,13 @@ function settingsGroups(s) {
       {path: `polling.transports.${name}`, type: 'select', options: s.transports});
   }
   groups.push({title: 'Polling', hint: 'Transport and page size used by the final test', fields: poll});
+  groups.push({title: 'Tencent Cloud CLS', hint: 'Auto-stream and MCP query settings', fields: [
+    {path: 'cls.enabled', type: 'bool'}, text('cls.region'), text('cls.endpoint'),
+    text('cls.logset_name'), text('cls.topic_name'), text('cls.topic_id'),
+    num('cls.period'), text('cls.source'), {path: 'cls.auto_stream', type: 'bool'},
+    num('cls.poll_interval_seconds'), num('cls.batch_size'), text('cls.state_file'),
+    num('cls.mcp.port'), text('cls.mcp.package'),
+  ]});
   return groups;
 }
 
@@ -408,6 +416,95 @@ $('#run-demo').addEventListener('click', async (e) => {
   busy(e.target, false);
 });
 
+/* ---------- Tencent Cloud CLS ---------- */
+let CLS_DATA = null;
+function renderClsInfo(data) {
+  CLS_DATA = data;
+  const s = data.status, c = data.config;
+  $('#cls-kpis').innerHTML = [
+    ['Uploaded to CLS', s.uploaded, 'events since first run', 'accent'],
+    ['Pending events', s.pending, `${s.runs} stream runs`, ''],
+    ['Auto-stream', s.auto_stream ? 'ON' : 'OFF', `every ${s.poll_interval_seconds}s · batch ${s.batch_size}`, 'green'],
+    ['MCP query tools', (data.official_mcp.tools.length || 0) + (data.first_party_mcp.tools.length || 0),
+      'official + first-party', 'amber'],
+  ].map(([label, value, sub, cls]) => `<div class="kpi ${cls}"><div class="label">${label}</div><div class="value">${esc(value)}</div><div class="sub">${esc(sub)}</div></div>`).join('');
+  const kv = {
+    region: s.region, endpoint: s.endpoint, topic_name: c.topic_name, topic_id: s.topic_id,
+    credentials: s.credentials ? 'configured (config/cls.env)' : 'missing',
+    last_run: s.last_run || '–', last_upload: s.last_upload || '–',
+    last_error: s.last_error || 'none',
+    cursors: Object.entries(s.cursors).map(([k, v]) => `${k}=${v}`).join(', ') || '–',
+    queues: Object.entries(s.queues).map(([k, v]) => `${k}:${v.queued} queued`).join(' · '),
+    official_mcp: data.official_mcp.url, first_party_mcp: data.first_party_mcp.url,
+  };
+  $('#cls-config').innerHTML = Object.entries(kv).map(([k, v]) => `<div class="k">${esc(k)}</div><div class="v">${esc(v)}</div>`).join('');
+  $('#cls-mcp-info').innerHTML = [['Official Tencent cls-mcp-server', data.official_mcp],
+    ['First-party CLS query connector', data.first_party_mcp]].map(([title, m]) => `
+    <div class="detail-card" style="margin-bottom:14px"><h3>${esc(title)}</h3>
+      <div class="sub">${esc(m.url)} · <span class="badge ${m.online ? 'online' : 'offline'}">${m.online ? 'online' : 'offline'}</span></div>
+      <div class="field-list">${m.tools.map((t, i) => `<span class="mcp-tool" data-mcp="${esc(title)}" data-index="${i}" style="cursor:pointer">${esc(t.name)}</span>`).join('') || esc(m.error || 'no tools')}</div>
+    </div>`).join('');
+  $$('.mcp-tool').forEach((el) => el.addEventListener('click', () => {
+    const m = el.dataset.mcp.startsWith('Official') ? data.official_mcp : data.first_party_mcp;
+    $('#cls-detail').textContent = json(m.tools[Number(el.dataset.index)]);
+  }));
+}
+async function loadCls() {
+  try { renderClsInfo(await api('/api/cls/status')); }
+  catch (err) { toast(err.message, true); }
+}
+function clsResultsTable(result) {
+  const rows = result.results || [];
+  if (!rows.length) { $('#cls-query-table').innerHTML = '<tbody><tr><td class="muted">No logs matched.</td></tr></tbody>'; return; }
+  $('#cls-query-table').innerHTML = `<thead><tr><th>Time</th><th>Connector</th><th>Verdict</th><th>Scenario</th><th>Message</th></tr></thead><tbody>${
+    rows.map((r, i) => { const l = r.log || {}; return `<tr class="clickable" data-i="${i}"><td class="mono">${esc(r.time)}</td>
+      <td>${esc(l.connector)}</td><td>${badge(l.verdict)}</td><td class="mono">${esc(l.scenario)}</td>
+      <td class="muted">${esc(String(l.message || '').slice(0, 80))}</td></tr>`; }).join('')
+  }</tbody></table>`;
+  $$('#cls-query-table tr.clickable').forEach((tr) => tr.addEventListener('click', () => {
+    $('#cls-detail').textContent = json(rows[Number(tr.dataset.i)].log);
+  }));
+}
+$('#cls-query-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const body = formObject(e.target);
+  try {
+    const r = await post('/api/cls/query', body);
+    $('#cls-query-summary').textContent = `${r.count} results for "${r.query}" · topic ${r.topic_id}${r.analysis.length ? ` · ${r.analysis.length} analysis rows` : ''}`;
+    clsResultsTable(r);
+    $('#cls-detail').textContent = json({query: r.query, from: r.from, to: r.to, analysis: r.analysis});
+  } catch (err) { $('#cls-query-summary').textContent = err.message; toast(err.message, true); }
+});
+$('#cls-mcp-query').addEventListener('click', async () => {
+  const body = formObject($('#cls-query-form'));
+  try {
+    const r = await post('/api/cls/mcp/query', body);
+    $('#cls-query-summary').textContent = `${r.via}: ${r.result.count} results for "${r.args.query}"`;
+    clsResultsTable(r.result);
+    $('#cls-detail').textContent = json(r);
+  } catch (err) { $('#cls-query-summary').textContent = err.message; toast(err.message, true); }
+});
+$('#cls-upload-now').addEventListener('click', async () => {
+  try {
+    const r = await post('/api/cls/upload');
+    $('#cls-output').textContent = json(r);
+    toast(`Uploaded ${r.uploaded} events to CLS.`);
+    await loadCls();
+  } catch (err) { $('#cls-output').textContent = err.message; toast(err.message, true); }
+});
+$('#cls-ensure').addEventListener('click', async () => {
+  try { $('#cls-output').textContent = json(await post('/api/cls/ensure')); toast('CLS topic/index ensured.'); }
+  catch (err) { $('#cls-output').textContent = err.message; toast(err.message, true); }
+});
+$$('[data-cls-action]').forEach((btn) => btn.addEventListener('click', async () => {
+  try {
+    const r = await post(`/api/cls/stream/${btn.dataset.clsAction}`);
+    $('#cls-output').textContent = r.output || json(r);
+    toast(`Auto-stream ${btn.dataset.clsAction}: done`);
+    await loadCls();
+  } catch (err) { $('#cls-output').textContent = err.message; toast(err.message, true); }
+}));
+
 /* ---------- tests, reports, servers, logs ---------- */
 async function runTest(name, outputSelector) {
   const outputs = [outputSelector, '#test-console', '#quick-output'].filter((s, i, a) => s && a.indexOf(s) === i);
@@ -484,6 +581,7 @@ async function refreshAll(showToast = false) {
     renderConnectors();
     await refreshStatus();
     await loadReports();
+    await loadCls();
     if (showToast) toast('Refreshed.');
   } catch (err) {
     $('#live-indicator').textContent = 'backend unreachable';
