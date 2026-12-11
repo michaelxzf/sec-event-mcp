@@ -35,6 +35,8 @@ DEFAULTS: dict[str, Any] = {
             "mcp": {"port": 9100, "package": "cls-mcp-server@latest"}},
     "generation": {"total": 100, "false_positive": 33, "true_positive": 67,
                    "plan": {}, "false_positive_per_connector": {}},
+    "ui_telemetry": {"enabled": True, "file": "data/ui_interactions.jsonl",
+                     "batch_size": 100, "flush_ms": 1000, "capture_api": True},
     "polling": {"default_limit": 50, "page_sizes": {}, "transports": {}},
 }
 
@@ -106,6 +108,12 @@ def validate(settings: dict[str, Any]) -> None:
             raise ValueError(f"polling.page_sizes.{name} must be a positive integer")
     if not isinstance(settings["seed"], int):
         raise ValueError("seed must be an integer")
+    telemetry = settings["ui_telemetry"]
+    for key in ("batch_size", "flush_ms"):
+        if not isinstance(telemetry[key], int) or telemetry[key] < 1:
+            raise ValueError(f"ui_telemetry.{key} must be a positive integer")
+    if not isinstance(telemetry["file"], str) or not telemetry["file"]:
+        raise ValueError("ui_telemetry.file is required")
     web_port = settings["web"]["port"]
     if not isinstance(web_port, int) or not 1024 <= web_port <= 65535:
         raise ValueError("web.port must be an integer port in 1024..65535")

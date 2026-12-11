@@ -19,7 +19,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, cls_client, cls_stream
+from . import __version__, cls_client, cls_stream, ui_telemetry
 from .client import TRANSPORTS, call, connect, poll_all
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
@@ -134,6 +134,8 @@ def _config_view() -> dict[str, Any]:
             "queue_files": {name: str(store_path(name))
                             for name in settings["connectors"]},
             "scripts": SCRIPTS,
+            "ui_telemetry": {"file": str(ui_telemetry.path()),
+                             "settings": settings["ui_telemetry"]},
             "version": __version__,
         },
     }
@@ -395,6 +397,66 @@ async def cls_mcp_query(payload: dict[str, Any] = Body(default={})) -> dict[str,
                     result = await call(session, "cls_search_logs", args)
                     return {"via": "MCP cls_search_logs", "url": url, "args": args,
                             "result": result}
+    except Exception as exc:
+        subs = getattr(exc, "exceptions", None)
+        detail = "; ".join(f"{type(e).__name__}: {e}" for e in subs) if subs else f"{type(exc).__name__}: {exc}"
+        raise HTTPException(status_code=502, detail=detail) from exc
+
+
+@app.post("/api/ui/events")
+async def record_ui_events(request: Request) -> dict[str, Any]:
+    """Accept a batch of interaction metadata from the control panel."""
+    try:
+        payload = await request.json()
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise HTTPException(status_code=400, detail="expected a JSON body") from exc
+    records = payload.get("events", payload) if isinstance(payload, dict) else payload
+    if not isinstance(records, list):
+        raise HTTPException(status_code=400, detail="expected a list of interaction events")
+    stored = await asyncio.to_thread(ui_telemetry.append, records)
+    return {"accepted": len(stored), "last_id": stored[-1]["id"] if stored else None,
+            "path": str(ui_telemetry.path())}
+
+
+@app.get("/api/ui/events")
+async def ui_events(limit: int = 50, action: str = "", view: str = "",
+                    status: str = "", session_id: str = "") -> dict[str, Any]:
+    """Read the local VM interaction store."""
+    return await asyncio.to_thread(ui_telemetry.load, limit, action, view, status, session_id)
+
+
+@app.get("/api/ui/stats")
+async def ui_stats(minutes: int = 0) -> dict[str, Any]:
+    """Aggregated measurements over the local VM interaction store."""
+    return await asyncio.to_thread(ui_telemetry.stats, minutes)
+
+
+@app.post("/api/ui/query")
+async def ui_query(payload: dict[str, Any] = Body(default={})) -> dict[str, Any]:
+    """Query UI interactions in CLS (CQL or CQL|SQL), scoped to event_type."""
+    try:
+        return await asyncio.to_thread(
+            ui_telemetry.ui_query, payload.get("query", "event_type:ui_interaction"),
+            int(payload.get("minutes", 180)), int(payload.get("limit", 50)),
+            payload.get("sort", "desc"))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/ui/mcp/query")
+async def ui_mcp_query(payload: dict[str, Any] = Body(default={})) -> dict[str, Any]:
+    """Query UI interactions through the first-party CLS MCP connector."""
+    url = f"http://127.0.0.1:{load_settings()['cls']['mcp']['port'] + 1}/mcp"
+    args = {"query": payload.get("query", "event_type:ui_interaction"),
+            "minutes": int(payload.get("minutes", 180)), "limit": int(payload.get("limit", 50))}
+    try:
+        async with asyncio.timeout(30):
+            async with streamablehttp_client(url) as (read, write, _):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    result = await call(session, "cls_ui_interactions", args)
+                    return {"via": "MCP cls_ui_interactions", "url": url,
+                            "args": args, "result": result}
     except Exception as exc:
         subs = getattr(exc, "exceptions", None)
         detail = "; ".join(f"{type(e).__name__}: {e}" for e in subs) if subs else f"{type(exc).__name__}: {exc}"

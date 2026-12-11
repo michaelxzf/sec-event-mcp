@@ -23,6 +23,7 @@
       <button class="nav-item" data-view="events"><i>☰</i> Events</button>
       <button class="nav-item" data-view="tests"><i>✓</i> Tests &amp; Reports</button>
       <button class="nav-item" data-view="cls"><i>☁</i> CLS</button>
+      <button class="nav-item" data-view="activity"><i>◉</i> Activity</button>
       <button class="nav-item" data-view="servers"><i>▤</i> Servers &amp; Logs</button>
     </nav>
     <div class="sidebar-foot">
@@ -231,6 +232,42 @@
           <div class="card-head"><h2>CLS MCP connectors</h2><span class="muted">query CLS through MCP</span></div>
           <div id="cls-mcp-info"></div>
           <pre class="console tall" id="cls-detail">Select a query result or MCP tool to inspect it.</pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-activity">
+      <div class="card">
+        <div class="card-head"><h2>UI interaction measurements</h2>
+          <div class="btn-row"><button class="btn ghost" id="ui-refresh">↻ Refresh</button></div>
+        </div>
+        <p class="muted">Every view switch, click, form submit and API call is measured locally in <code>data/ui_interactions.jsonl</code> and auto-streamed to CLS as <code>event_type:ui_interaction</code>. Only metadata (view, action, target id, status, duration, anonymous session) is recorded — never form values, query strings or credentials.</p>
+        <div class="kpis" id="ui-kpis"></div>
+        <div class="kv" id="ui-store"></div>
+      </div>
+      <div class="grid-2">
+        <div class="card"><div class="card-head"><h2>By action</h2><span class="tag">local store</span></div><div class="kv" id="ui-by-action"></div></div>
+        <div class="card"><div class="card-head"><h2>By view</h2><span class="tag">local store</span></div><div class="kv" id="ui-by-view"></div></div>
+      </div>
+      <div class="card"><div class="card-head"><h2>Interaction timeline</h2><span class="muted">last 30 ten-minute buckets</span></div>
+        <div class="chips" id="ui-timeline"></div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h2>Query interactions in CLS</h2><span class="tag">CQL / CQL|SQL</span></div>
+          <form id="ui-query-form" class="form horizontal">
+            <label>Query<input type="text" name="query" value="event_type:ui_interaction" spellcheck="false"></label>
+            <label>Window (min)<input type="number" name="minutes" value="10080" min="1"></label>
+            <label>Limit<input type="number" name="limit" value="20" min="1"></label>
+            <button class="btn" type="submit">Query</button>
+            <button class="btn ghost" type="button" id="ui-mcp-query">Query via MCP</button>
+          </form>
+          <div id="ui-query-summary" class="muted"></div>
+          <pre class="console tall" id="ui-detail">Select a row or run a CLS query to inspect it.</pre>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Recent interactions</h2><span class="muted">local JSONL, newest first</span></div>
+          <div class="table-wrap"><table id="ui-events-table"></table></div>
         </div>
       </div>
     </section>

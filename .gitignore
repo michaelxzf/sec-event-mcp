@@ -9,5 +9,7 @@ config/cls.env
 .cls-mcp/
 *.log
 data/**/events.jsonl
+data/ui_interactions.jsonl
+data/*_state.json
 results/*.json
 !.gitkeep

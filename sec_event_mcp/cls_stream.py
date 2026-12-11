@@ -7,7 +7,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
-from . import cls_client
+from . import cls_client, ui_telemetry
 from .config import load_settings, resolve
 from .core import EventStore
 
@@ -18,6 +18,7 @@ def state_path():
 
 def default_state() -> dict[str, Any]:
     return {"cursors": {}, "uploaded": 0, "last_run": None, "last_upload": None,
+            "ui_cursor": 0, "ui_uploaded": 0, "last_ui_upload": None,
             "last_error": None, "runs": 0, "requests": []}
 
 
@@ -56,6 +57,12 @@ def status() -> dict[str, Any]:
         "last_run": state["last_run"], "last_upload": state["last_upload"],
         "last_error": state["last_error"], "runs": state["runs"],
         "recent_requests": state["requests"][-10:],
+        "ui": {"enabled": load_settings()["ui_telemetry"]["enabled"],
+               "path": str(ui_telemetry.path()),
+               "local": ui_telemetry.load(limit=1)["total"],
+               "cursor": state["ui_cursor"], "uploaded": state["ui_uploaded"],
+               "pending": max(0, ui_telemetry.load(limit=1)["total"] - state["ui_cursor"]),
+               "last_upload": state["last_ui_upload"]},
         "credentials": _has_creds(),
     }
 
@@ -65,6 +72,29 @@ def _has_creds() -> bool:
     return bool(os.environ.get("TENCENTCLOUD_SECRET_ID") and os.environ.get("TENCENTCLOUD_SECRET_KEY"))
 
 
+def _stream_ui(state: dict[str, Any], cfg: dict[str, Any]) -> int:
+    """Upload locally stored UI interactions after the UI cursor."""
+    if not cfg["enabled"] or not load_settings()["ui_telemetry"]["enabled"]:
+        return 0
+    cursor = state["ui_cursor"]
+    uploaded = 0
+    while True:
+        page = ui_telemetry.poll(cursor, int(cfg["batch_size"]))
+        if not page["records"]:
+            break
+        result = cls_client.upload_ui_events(page["records"])
+        cursor = page["records"][-1]["id"]
+        state["ui_cursor"] = cursor
+        uploaded += result["uploaded"]
+        state["requests"].append({"connector": "web-ui", "count": result["uploaded"],
+                                  "request_id": result["request_id"], "at": state["last_run"]})
+        if page["remaining"] == 0:
+            break
+    if uploaded:
+        state["last_ui_upload"] = state["last_run"]
+    return uploaded
+
+
 def stream_once() -> dict[str, Any]:
     """Upload every event after the per-connector cursor; return a run summary."""
     cfg = load_settings()["cls"]
@@ -72,6 +102,7 @@ def stream_once() -> dict[str, Any]:
     state["runs"] += 1
     state["last_run"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     uploaded = 0
+    ui_uploaded = 0
     try:
         for name in load_settings()["connectors"]:
             store = EventStore(name)
@@ -92,7 +123,9 @@ def stream_once() -> dict[str, Any]:
                                           "at": state["last_run"]})
                 if page["remaining"] == 0:
                     break
+        ui_uploaded = _stream_ui(state, cfg)
         state["uploaded"] += uploaded
+        state["ui_uploaded"] += ui_uploaded
         if uploaded:
             state["last_upload"] = state["last_run"]
         state["last_error"] = None
@@ -103,6 +136,7 @@ def stream_once() -> dict[str, Any]:
         state["requests"] = state["requests"][-50:]
         write_state(state)
     return {"uploaded": uploaded, "cursors": state["cursors"],
+            "ui_uploaded": ui_uploaded, "ui_cursor": state["ui_cursor"],
             "total_uploaded": state["uploaded"], "last_error": state["last_error"]}
 
 
@@ -122,8 +156,9 @@ def main() -> None:
     while True:
         try:
             result = stream_once()
-            if result["uploaded"]:
-                print(f"uploaded {result['uploaded']} events (total {result['total_uploaded']})", flush=True)
+            if result["uploaded"] or result["ui_uploaded"]:
+                print(f"uploaded {result['uploaded']} events + {result['ui_uploaded']} UI interactions "
+                      f"(total {result['total_uploaded']})", flush=True)
         except Exception as exc:
             print(f"upload failed: {exc}", flush=True)
         time.sleep(interval)

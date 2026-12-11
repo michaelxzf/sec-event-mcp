@@ -14,6 +14,7 @@ const TITLES = {
   events: ['Events', 'Browse the generated dataset and native documents'],
   tests: ['Tests & Reports', 'Run the verification suite and inspect reports'],
   cls: ['CLS', 'Auto-stream security events to Tencent Cloud CLS and query via MCP'],
+  activity: ['Activity', 'Measured UI interactions, stored locally and in CLS'],
   servers: ['Servers & Logs', 'Manage connector processes and inspect their logs'],
 };
 
@@ -23,15 +24,64 @@ function esc(v) {
 const json = (v) => JSON.stringify(v, null, 2);
 const badge = (v) => `<span class="badge ${v === 'true_positive' ? 'genuine' : 'false'}">${v === 'true_positive' ? 'genuine' : 'false positive'}</span>`;
 
+/* ---------- interaction telemetry (metadata only, never form values) ---------- */
+const TELEMETRY = {session: '', queue: [], timer: null};
+try {
+  TELEMETRY.session = sessionStorage.getItem('sec_ui_session') || '';
+  if (!TELEMETRY.session) {
+    TELEMETRY.session = 's-' + Math.random().toString(36).slice(2, 10);
+    sessionStorage.setItem('sec_ui_session', TELEMETRY.session);
+  }
+} catch (err) { TELEMETRY.session = 's-anonymous'; }
+const currentView = () => $('.nav-item.active')?.dataset.view || 'dashboard';
+function track(action, target, extra = {}) {
+  TELEMETRY.queue.push({client_ts: new Date().toISOString(), session_id: TELEMETRY.session,
+    view: currentView(), action, target, status: 'ok', duration_ms: 0, detail: '', ...extra});
+  if (TELEMETRY.queue.length >= 50) { flushTelemetry(); return; }
+  if (!TELEMETRY.timer) TELEMETRY.timer = setTimeout(() => flushTelemetry(), 1000);
+}
+function flushTelemetry(useBeacon = false) {
+  clearTimeout(TELEMETRY.timer); TELEMETRY.timer = null;
+  const events = TELEMETRY.queue.splice(0, 200);
+  if (!events.length) return;
+  const body = JSON.stringify({events});
+  if (useBeacon && navigator.sendBeacon) {
+    navigator.sendBeacon('/api/ui/events', new Blob([body], {type: 'application/json'}));
+    return;
+  }
+  fetch('/api/ui/events', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body, keepalive: true}).catch(() => {});
+}
+function elementLabel(el) {
+  const label = el.id || el.dataset.test || el.dataset.clsAction || el.dataset.server ||
+    el.dataset.view || el.dataset.mcpTool || (el.textContent || '').trim() || el.tagName.toLowerCase();
+  return String(label).slice(0, 160);
+}
+
 async function api(path, options = {}) {
-  const res = await fetch(path, options);
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.detail || `${res.status} ${res.statusText}`);
-  return body;
+  const started = performance.now();
+  const label = `${options.method || 'GET'} ${String(path).split('?')[0]}`;
+  const elapsed = () => Math.round(performance.now() - started);
+  try {
+    const res = await fetch(path, options);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.detail || `${res.status} ${res.statusText}`);
+    track('api', label, {duration_ms: elapsed()});
+    return body;
+  } catch (err) {
+    track('api', label, {duration_ms: elapsed(), status: 'error', detail: String(err.message || err).slice(0, 160)});
+    throw err;
+  }
 }
 function post(path, body) {
   return api(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
 }
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('button, a, .mcp-tool, .flow-step, tr.clickable');
+  if (el && !el.classList.contains('nav-item')) track('click', elementLabel(el));
+}, true);
+document.addEventListener('submit', (e) => track('submit', elementLabel(e.target)), true);
+window.addEventListener('pagehide', () => flushTelemetry(true));
 function toast(message, isError = false) {
   const el = $('#toast');
   el.textContent = message;
@@ -62,6 +112,7 @@ $$('.nav-item').forEach((btn) => btn.addEventListener('click', () => {
   const [title, subtitle] = TITLES[btn.dataset.view];
   $('#view-title').textContent = title;
   $('#view-subtitle').textContent = subtitle;
+  track('view', btn.dataset.view, {view: btn.dataset.view});
 }));
 $('#refresh-btn').addEventListener('click', () => refreshAll(true));
 
@@ -107,6 +158,11 @@ function settingsGroups(s) {
     num('cls.period'), text('cls.source'), {path: 'cls.auto_stream', type: 'bool'},
     num('cls.poll_interval_seconds'), num('cls.batch_size'), text('cls.state_file'),
     num('cls.mcp.port'), text('cls.mcp.package'),
+  ]});
+  groups.push({title: 'UI interaction telemetry', hint: 'Local JSONL store and CLS auto-stream settings', fields: [
+    {path: 'ui_telemetry.enabled', type: 'bool'}, text('ui_telemetry.file'),
+    num('ui_telemetry.batch_size'), num('ui_telemetry.flush_ms'),
+    {path: 'ui_telemetry.capture_api', type: 'bool'},
   ]});
   return groups;
 }
@@ -505,6 +561,64 @@ $$('[data-cls-action]').forEach((btn) => btn.addEventListener('click', async () 
   } catch (err) { $('#cls-output').textContent = err.message; toast(err.message, true); }
 }));
 
+/* ---------- UI interaction measurements ---------- */
+function uiEventsTable(items) {
+  if (!items.length) { $('#ui-events-table').innerHTML = '<tbody><tr><td class="muted">No interactions recorded yet.</td></tr></tbody>'; return; }
+  $('#ui-events-table').innerHTML = `<thead><tr><th>ID</th><th>Time</th><th>View</th><th>Action</th><th>Target</th><th>Status</th><th>ms</th></tr></thead><tbody>${
+    items.map((r, i) => `<tr class="clickable" data-i="${i}"><td class="mono">${r.id}</td>
+      <td class="mono">${esc(r.ts)}</td><td>${esc(r.view)}</td><td>${esc(r.action)}</td>
+      <td class="mono">${esc(r.target)}</td>
+      <td><span class="badge ${r.status === 'error' ? 'false' : 'online'}">${esc(r.status)}</span></td>
+      <td class="mono">${r.duration_ms || '–'}</td></tr>`).join('')}</tbody>`;
+  $$('#ui-events-table tr.clickable').forEach((tr) => tr.addEventListener('click', () => {
+    $('#ui-detail').textContent = json(items[Number(tr.dataset.i)]);
+  }));
+}
+function uiQueryResult(r, via) {
+  const rows = r.results || (r.result && r.result.results) || [];
+  const target = r.result || r;
+  $('#ui-query-summary').textContent = `${via}: ${target.count} rows for "${target.query}"${(target.analysis || []).length ? ` · ${target.analysis.length} analysis rows` : ''}`;
+  $('#ui-detail').textContent = json({query: target.query, from: target.from, to: target.to,
+    count: target.count, analysis: target.analysis, sample: rows.slice(0, 5)});
+}
+async function loadUi() {
+  try {
+    const [stats, events, cls] = await Promise.all([
+      api('/api/ui/stats'), api('/api/ui/events?limit=30'), api('/api/cls/status')]);
+    const ui = cls.status.ui;
+    $('#ui-kpis').innerHTML = [
+      ['Interactions', stats.total, `${stats.sessions} sessions · local JSONL`, 'accent'],
+      ['API calls', stats.api_calls, `avg ${stats.avg_duration_ms} ms · p95 ${stats.p95_duration_ms} ms`, ''],
+      ['Errors', stats.by_status.error || 0, `error rate ${(stats.error_rate * 100).toFixed(1)}%`, 'amber'],
+      ['In CLS', ui.uploaded, `${ui.pending} pending upload`, 'green'],
+    ].map(([label, value, sub, k]) => `<div class="kpi ${k}"><div class="label">${label}</div><div class="value">${esc(value)}</div><div class="sub">${esc(sub)}</div></div>`).join('');
+    const kv = (obj) => Object.entries(obj).map(([k, v]) => `<div class="k">${esc(k)}</div><div class="v">${esc(v)}</div>`).join('') || '<div class="k muted">no data</div>';
+    $('#ui-by-action').innerHTML = kv(stats.by_action);
+    $('#ui-by-view').innerHTML = kv(stats.by_view);
+    $('#ui-store').innerHTML = kv({
+      local_file: ui.path, local_records: ui.local, stream_cursor: ui.cursor,
+      cls_uploaded: ui.uploaded, pending: ui.pending, last_upload: ui.last_upload || '–',
+      cls_topic: cls.status.topic_id, first_event: stats.first_ts || '–', last_event: stats.last_ts || '–',
+    });
+    $('#ui-timeline').innerHTML = stats.timeline.length
+      ? stats.timeline.map((b) => `<div class="chip"><b>${esc(b.minute)}</b><span>${b.count} interactions</span></div>`).join('')
+      : '<p class="muted">No timeline buckets yet.</p>';
+    uiEventsTable(events.items);
+  } catch (err) { toast(err.message, true); }
+}
+$('#ui-refresh').addEventListener('click', loadUi);
+$('#ui-query-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try { uiQueryResult(await post('/api/ui/query', formObject(e.target)), 'CLS SearchLog'); }
+  catch (err) { $('#ui-query-summary').textContent = err.message; toast(err.message, true); }
+});
+$('#ui-mcp-query').addEventListener('click', async () => {
+  try {
+    const r = await post('/api/ui/mcp/query', formObject($('#ui-query-form')));
+    uiQueryResult(r, r.via);
+  } catch (err) { $('#ui-query-summary').textContent = err.message; toast(err.message, true); }
+});
+
 /* ---------- tests, reports, servers, logs ---------- */
 async function runTest(name, outputSelector) {
   const outputs = [outputSelector, '#test-console', '#quick-output'].filter((s, i, a) => s && a.indexOf(s) === i);
@@ -582,10 +696,12 @@ async function refreshAll(showToast = false) {
     await refreshStatus();
     await loadReports();
     await loadCls();
+    await loadUi();
     if (showToast) toast('Refreshed.');
   } catch (err) {
     $('#live-indicator').textContent = 'backend unreachable';
     toast(err.message, true);
   }
 }
+track('load', 'control-panel', {view: 'dashboard'});
 refreshAll().then(() => { $('#event-filters').dispatchEvent(new Event('submit')); tailLog(); });

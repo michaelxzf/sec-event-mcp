@@ -10,7 +10,7 @@ from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
-from . import cls_client, cls_stream
+from . import cls_client, cls_stream, ui_telemetry
 from .config import load_settings
 
 
@@ -18,8 +18,9 @@ def create_server(port: int | None = None) -> FastMCP:
     cfg = load_settings()["cls"]
     server = FastMCP(
         name="sec-events-cls-query",
-        instructions=("Query synthetic security events stored in Tencent Cloud CLS, "
-                      "inspect the topic index, and check/trigger the auto-stream."),
+        instructions=("Query synthetic security events and UI interaction telemetry stored "
+                      "in Tencent Cloud CLS, inspect the topic index, and check/trigger the "
+                      "auto-stream. Use ui_* tools for control-panel interaction measurements."),
         host="127.0.0.1", port=port or cfg["mcp"]["port"] + 1,
     )
 
@@ -71,6 +72,32 @@ def create_server(port: int | None = None) -> FastMCP:
     def cls_ensure_resources() -> dict[str, Any]:
         """Create the logset/topic/index if missing (idempotent)."""
         return cls_client.ensure_resources()
+
+    @server.tool()
+    def ui_interaction_stats(minutes: int = 0) -> dict[str, Any]:
+        """Measure local UI interactions: volume, views, actions, API latency, errors, sessions."""
+        return ui_telemetry.stats(minutes)
+
+    @server.tool()
+    def ui_interaction_events(limit: int = 50, action: str = "", view: str = "",
+                              status: str = "", session_id: str = "") -> dict[str, Any]:
+        """List recent locally stored UI interactions, optionally filtered."""
+        return ui_telemetry.load(limit, action, view, status, session_id)
+
+    @server.tool()
+    def cls_ui_interactions(query: str = "event_type:ui_interaction", minutes: int = 180,
+                            limit: int = 50, sort: str = "desc") -> dict[str, Any]:
+        """Search UI interaction telemetry in CLS with CQL or CQL|SQL."""
+        return ui_telemetry.ui_query(query, minutes, limit, sort)
+
+    @server.tool()
+    def ui_interaction_report(minutes: int = 180) -> dict[str, Any]:
+        """Compare local interaction measurements with CLS aggregation by action."""
+        query = "event_type:ui_interaction | SELECT action, count(*) as cnt GROUP BY action"
+        remote = cls_client.search_logs(query, minutes, 100)  # scoped query, no additional filter
+        return {"local": ui_telemetry.stats(minutes), "cls": {"query": remote["query"],
+                "count": remote["count"], "analysis": remote["analysis"],
+                "request_id": remote["request_id"]}}
 
     return server
 

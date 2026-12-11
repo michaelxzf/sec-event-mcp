@@ -73,6 +73,13 @@
     "state_file": "data/cls_stream_state.json",
     "mcp": { "port": 9100, "package": "cls-mcp-server@latest" }
   },
+  "ui_telemetry": {
+    "enabled": true,
+    "file": "data/ui_interactions.jsonl",
+    "batch_size": 100,
+    "flush_ms": 1000,
+    "capture_api": true
+  },
   "polling": {
     "default_limit": 50,
     "page_sizes": { "elastic": 7, "splunk": 5, "wazuh": 100 },

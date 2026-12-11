@@ -214,6 +214,48 @@ API: `GET /api/cls/status`, `POST /api/cls/ensure`, `POST /api/cls/upload`,
 `POST /api/cls/query`, `POST /api/cls/mcp/query`,
 `POST /api/cls/stream/{start,stop,restart}`.
 
+## UI interaction telemetry
+
+The panel measures its own interactions (view switches, clicks, form submits and
+API calls) without collecting form values, query strings or credentials. Each
+record carries an id, server/browser timestamps, anonymous session id, view,
+action, target, status and duration. `web/app.js` batches metadata to
+`POST /api/ui/events`; `sec_event_mcp/ui_telemetry.py` writes
+`data/ui_interactions.jsonl` on the VM with file locking, and
+`sec_event_mcp/cls_stream.py` streams new ids into the same CLS topic as
+`event_type:ui_interaction` via a second cursor (`ui_cursor`, `ui_uploaded`).
+
+| Interface | Purpose |
+| --- | --- |
+| `GET /api/ui/stats`, `GET /api/ui/events` | local measurements and recent records |
+| `POST /api/ui/query`, `POST /api/ui/mcp/query` | CLS CQL/CQL\|SQL queries, direct or through MCP |
+| `ui_interaction_stats`, `ui_interaction_events`, `cls_ui_interactions`, `ui_interaction_report` | first-party MCP tools (`127.0.0.1:9101/mcp`) |
+| **Activity** view in the web UI | KPIs, action/view breakdown, timeline, local records, CLS query form |
+
+Configure it under `ui_telemetry` in `config/settings.json` (`enabled`, `file`,
+`batch_size`, `flush_ms`, `capture_api`). `POST /api/cls/ensure` extends the topic
+index with the interaction fields via `ModifyIndex` when they are missing.
+
+Because both record types share a topic, `* | SELECT verdict ... GROUP BY verdict`
+now also returns a `null` verdict bucket for interaction rows; scope
+generated-event analytics with `NOT event_type:ui_interaction`.
+
+For WorkBuddy, `.workbuddy/skills/cls-ui-telemetry/` is an expert skill that knows
+this schema, the two stores, the MCP tools and the CQL recipes. Install it as a
+user skill to make it available in every workspace:
+
+```bash
+cp -R .workbuddy/skills/cls-ui-telemetry ~/.workbuddy/skills/
+```
+
+Example CQL expressions:
+
+```
+event_type:ui_interaction AND action:api AND status:error
+event_type:ui_interaction | SELECT action, count(*) as cnt GROUP BY action
+event_type:ui_interaction AND action:api | SELECT target, avg(duration_ms) as avg_ms GROUP BY target
+```
+
 ## Notes
 
 * All events are synthetic; no real user, host or incident data is used.

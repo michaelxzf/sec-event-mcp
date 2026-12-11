@@ -60,6 +60,14 @@ def describe_logsets() -> list[dict[str, Any]]:
     return data.get("Logsets", [])
 
 
+INDEX_FIELDS = (("verdict", True), ("scenario", True), ("connector", True),
+                ("uid", False), ("action", True), ("technique", True),
+                ("src_ip", False), ("user", False), ("message", False),
+                ("event_json", False), ("event_type", True), ("view", True),
+                ("target", True), ("status", True), ("session_id", False),
+                ("duration_ms", True), ("detail", False), ("client_ts", False))
+
+
 def index_rule():
     _, models, _ = _sdk()
     full = models.FullTextInfo()
@@ -68,13 +76,10 @@ def index_rule():
     full.ContainZH = False
     kv = models.RuleKeyValueInfo()
     infos = []
-    for key, sql in (("verdict", True), ("scenario", True), ("connector", True),
-                     ("uid", False), ("action", True), ("technique", True),
-                     ("src_ip", False), ("user", False), ("message", False),
-                     ("event_json", False)):
+    for key, sql in INDEX_FIELDS:
         value = models.ValueInfo()
-        value.Type = "text"
-        value.Tokenizer = " \n\t\r\\"
+        value.Type = "long" if key == "duration_ms" else "text"
+        value.Tokenizer = "" if value.Type == "long" else " \n\t\r\\"
         value.SqlFlag = sql
         info = models.KeyValueInfo()
         info.Key = key
@@ -125,6 +130,7 @@ def ensure_resources() -> dict[str, Any]:
     except Exception:
         index = None
     created_index = False
+    updated_index = False
     if not index or not index.get("Rule"):
         idx = models.CreateIndexRequest()
         idx.TopicId = topic_id
@@ -134,10 +140,23 @@ def ensure_resources() -> dict[str, Any]:
         idx.MetadataFlag = 1
         client.CreateIndex(idx)
         created_index = True
+    else:
+        existing = {k.get("Key") for k in (index["Rule"].get("KeyValue") or {}).get("KeyValues", [])}
+        missing = {key for key, _ in INDEX_FIELDS} - existing
+        if missing:
+            idx = models.ModifyIndexRequest()
+            idx.TopicId = topic_id
+            idx.Rule = index_rule()
+            idx.Status = True
+            idx.IncludeInternalFields = True
+            idx.MetadataFlag = 1
+            client.ModifyIndex(idx)
+            updated_index = True
     return {"logset_id": logset_id, "topic_id": topic_id,
             "created_logset": created_logset, "created_topic": created_topic,
-            "created_index": created_index, "region": settings["region"],
-            "endpoint": settings["endpoint"]}
+            "created_index": created_index, "updated_index": updated_index,
+            "indexed_fields": [key for key, _ in INDEX_FIELDS],
+            "region": settings["region"], "endpoint": settings["endpoint"]}
 
 
 def flatten(event: dict[str, Any]) -> dict[str, str]:
@@ -177,28 +196,56 @@ def _epoch_ms(value: str) -> int:
     return int(datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp() * 1000)
 
 
-def upload_events(events: list[dict[str, Any]], topic_id: str | None = None) -> dict[str, Any]:
-    """Upload events via the official /structuredlog SDK (protobuf LogGroupList)."""
+def flatten_ui(record: dict[str, Any]) -> dict[str, str]:
+    """Flatten a UI interaction record into CLS key-value string fields."""
+    out = {
+        "event_type": "ui_interaction", "connector": "web-ui",
+        "uid": f"ui-{record['id']:06d}", "id": str(record["id"]),
+        "action": record.get("action", ""), "view": record.get("view", ""),
+        "target": record.get("target", ""), "status": record.get("status", ""),
+        "session_id": record.get("session_id", ""),
+        "duration_ms": str(record.get("duration_ms", 0)),
+        "detail": record.get("detail", ""), "client_ts": record.get("client_ts", ""),
+        "generated_at": record["ts"],
+        "message": f"{record.get('action', '')} {record.get('target', '')}".strip(),
+        "event_json": json.dumps(record, separators=(",", ":"), sort_keys=True),
+    }
+    return {k: str(v) for k, v in out.items() if v is not None}
+
+
+def upload_records(records: list[dict[str, Any]], flatten_fn, filename: str,
+                   time_key: str, topic_id: str | None = None) -> dict[str, Any]:
+    """Upload any record batch via the official /structuredlog SDK (protobuf LogGroupList)."""
     from tencentcloud.log.cls_pb2 import LogGroupList
-    if not events:
+    if not records:
         return {"uploaded": 0, "request_id": None}
     groups = LogGroupList()
     group = groups.logGroupList.add()
-    group.filename = "sec-event-mcp.jsonl"
+    group.filename = filename
     group.source = cfg().get("source", "43.173.160.204")
     tag = group.logTags.add()
     tag.key = "project"
     tag.value = "sec-event-mcp"
-    for event in events:
+    for record in records:
         log = group.logs.add()
-        log.time = _epoch_ms(event["generated_at"])
-        for key, value in flatten(event).items():
+        log.time = _epoch_ms(record[time_key])
+        for key, value in flatten_fn(record).items():
             content = log.contents.add()
             content.key = key
             content.value = value
     response = upload_client().put_log_raw(topic_id or cfg()["topic_id"], groups)
-    return {"uploaded": len(events), "request_id": response.get_request_id(),
+    return {"uploaded": len(records), "request_id": response.get_request_id(),
             "topic_id": topic_id or cfg()["topic_id"]}
+
+
+def upload_events(events: list[dict[str, Any]], topic_id: str | None = None) -> dict[str, Any]:
+    """Upload generated security events into CLS."""
+    return upload_records(events, flatten, "sec-event-mcp.jsonl", "generated_at", topic_id)
+
+
+def upload_ui_events(records: list[dict[str, Any]], topic_id: str | None = None) -> dict[str, Any]:
+    """Upload UI interaction measurements into the same CLS topic."""
+    return upload_records(records, flatten_ui, "ui-interactions.jsonl", "ts", topic_id)
 
 
 def search_logs(query: str = "*", minutes: int = 60, limit: int = 100,
