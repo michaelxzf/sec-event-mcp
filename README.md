@@ -62,12 +62,16 @@ by the config and live MCP health:
 | Events | dataset browser with verdict/connector filters and full event detail |
 | Tests & Reports | run the three scripts and inspect their JSON reports |
 | Servers & Logs | start / stop / restart the config-driven launch plan and tail process logs |
+| CLS | streaming status, CQL/SQL queries, official and first-party CLS MCP connectors |
+| Activity | UI interaction measurements, breakdowns by action/view and CLS queries |
+| Export | direct GET downloads in JSONL / JSON / CSV / ZIP with an automation contract |
 
 API: `GET/PUT /api/config`, `POST /api/config/reset`, `GET /api/status`,
 `POST /api/generate`, `POST /api/event`, `POST /api/reset`, `POST /api/poll`,
 `POST /api/poll/demo`, `GET /api/events`, `GET /api/reports`,
 `POST /api/test/{smoke,generate100,final,polldemo}`,
-`POST /api/servers/{start,stop,restart}`, `GET /api/logs`.
+`POST /api/servers/{start,stop,restart}`, `GET /api/logs`,
+`GET /api/export/{manifest,events,ui-interactions,cls,bundle}`.
 
 ## Public / remote access
 
@@ -316,6 +320,42 @@ python3 -m http.server 8932 --directory results   # open http://127.0.0.1:8932/l
 
 Each skill also has `scripts/run_stage.py` (stage 10: `scripts/draw_flow.py`) to
 run its own stage and write `results/logflow_<stage>.json`.
+
+## Export / log downloads
+
+The `Export` view (`⤓ Export` in the sidebar, `⤓ Download logs` in the topbar) exists
+so browser automation can navigate to a download, click it and analyze the result
+without running custom JavaScript. Every link is a plain `<a data-export>` with a
+stable `id`, every response has `Content-Disposition: attachment`, and the whole
+contract is machine-readable at `GET /api/export/manifest` (also shown in the
+`Automation contract` panel and in `window.__EXPORT_CONTRACT__`).
+
+| Endpoint | Formats | Filters |
+| --- | --- | --- |
+| `/api/export/manifest` | JSON contract | – |
+| `/api/export/events` | `jsonl`, `json`, `csv` | `connector`, `verdict` |
+| `/api/export/ui-interactions` | `jsonl`, `json`, `csv` | `action`, `view`, `status` |
+| `/api/export/cls` | `jsonl`, `json`, `csv` | `query`, `minutes`, `limit` |
+| `/api/export/bundle` | `zip` | – |
+
+Stable selectors: `.nav-item[data-view="export"]`, `#view-export`, `#download-btn`,
+`#export-manifest`, `a[data-export]`, and link ids `export-events-jsonl`,
+`export-events-json`, `export-events-csv`, `export-ui-jsonl`, `export-ui-csv`,
+`export-cls-json`, `export-cls-csv`, `export-bundle`.
+
+The CSV event export uses Datadog-style attributes and Splunk index/CIM columns
+alongside canonical fields; JSON/JSONL rows keep the platform-native document.
+The ZIP bundle contains `events.jsonl`, `events.csv`, `ui_interactions.jsonl`,
+`cls_interactions.json`, `status.json`, `manifest.json`, `README.txt` and the four
+`reports/*.json` verification reports.
+
+```bash
+curl -OJ -u '<user>:<password>' 'http://<public-ip>:8088/api/export/bundle'
+curl -OJ -u '<user>:<password>' 'http://<public-ip>:8088/api/export/events?format=csv&verdict=false_positive'
+```
+
+Auth is the same Basic auth / session cookie as the rest of the panel; the manifest
+contains no credentials. Unauthenticated export requests return 401.
 
 ## Notes
 

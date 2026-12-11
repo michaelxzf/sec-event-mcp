@@ -7,11 +7,15 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import csv
 import hashlib
 import hmac
+import io
 import json
 import os
 import sys
+import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +23,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, cls_client, cls_stream, ui_telemetry
+from . import __version__, cls_client, cls_stream, logflow, ui_telemetry
 from .client import TRANSPORTS, call, connect, poll_all
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
@@ -461,6 +465,197 @@ async def ui_mcp_query(payload: dict[str, Any] = Body(default={})) -> dict[str, 
         subs = getattr(exc, "exceptions", None)
         detail = "; ".join(f"{type(e).__name__}: {e}" for e in subs) if subs else f"{type(exc).__name__}: {exc}"
         raise HTTPException(status_code=502, detail=detail) from exc
+
+
+EXPORT_FORMATS = ("jsonl", "json", "csv")
+EXPORT_COLUMNS = ("uid", "connector", "scenario", "action", "technique", "src_ip", "dst_ip",
+                  "user", "host", "message", "benign_reason", "verdict", "generated_at",
+                  "datadog_service", "splunk_index", "splunk_cim_model")
+
+
+def _attachment(content: str | bytes, filename: str, media: str) -> Response:
+    return Response(content=content, media_type=media, headers={
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+def _csv(rows: list[dict[str, Any]], columns: tuple[str, ...] | None = None) -> str:
+    keys = list(columns or dict.fromkeys(k for row in rows for k in row))
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=keys, extrasaction="ignore")
+    writer.writeheader()
+    for row in rows:
+        writer.writerow({k: row.get(k, "") for k in keys})
+    return buffer.getvalue()
+
+
+def _serialize(rows: list[dict[str, Any]], fmt: str, name: str,
+               extra: dict[str, Any] | None = None,
+               columns: tuple[str, ...] | None = None) -> Response:
+    if fmt not in EXPORT_FORMATS:
+        raise HTTPException(status_code=400, detail=f"format must be one of {EXPORT_FORMATS}")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    filename = f"{name}-{stamp}.{fmt}"
+    if fmt == "jsonl":
+        return _attachment("".join(json.dumps(r, separators=(",", ":"), sort_keys=True) + "\n"
+                                   for r in rows), filename, "application/x-ndjson")
+    if fmt == "csv":
+        return _attachment(_csv(rows, columns), filename, "text/csv")
+    return _attachment(json.dumps({"total": len(rows), "items": rows, **(extra or {})}, indent=2),
+                       filename, "application/json")
+
+
+def _event_rows(connector: str = "", verdict: str = "") -> list[dict[str, Any]]:
+    names = [connector] if connector else list(load_settings()["connectors"])
+    if any(n not in load_settings()["connectors"] for n in names):
+        raise HTTPException(status_code=400, detail="unknown connector")
+    if verdict and verdict not in (TRUE_POSITIVE, FALSE_POSITIVE):
+        raise HTTPException(status_code=400, detail="unknown verdict")
+    items = [e for name in names for e in EventStore(name).load()]
+    if verdict:
+        items = [e for e in items if e["verdict"] == verdict]
+    items.sort(key=lambda e: (e["generated_at"], e["connector"], e["id"]))
+    rows = []
+    for item in items:
+        normalized = logflow.normalize(item)
+        rows.append({**{k: normalized.get(k, "") for k in EXPORT_COLUMNS},
+                     "datadog_service": normalized["dd"]["service"],
+                     "splunk_index": normalized["splunk"]["index"],
+                     "splunk_cim_model": normalized["splunk"]["cim_model"],
+                     "native_document": item["event"]})
+    return rows
+
+
+def _ui_rows() -> list[dict[str, Any]]:
+    return ui_telemetry.poll(0, 1000000)["records"]
+
+
+def _cls_rows(query: str = "*", minutes: int = 180, limit: int = 100) -> tuple[list[dict[str, Any]], dict]:
+    result = cls_client.search_logs(query, max(1, minutes), min(max(1, limit), 1000), "desc")
+    rows = [{"time": r.get("time"), **(r.get("log") if isinstance(r.get("log"), dict) else {"log": r.get("log")})}
+            for r in result.get("results", [])]
+    extra = {"query": result["query"], "from": result["from"], "to": result["to"],
+             "topic_id": result["topic_id"], "analysis": result.get("analysis", [])}
+    return rows, extra
+
+
+def _export_contract() -> dict[str, Any]:
+    base = load_settings()["web"]["public_url"] or "http://127.0.0.1:8088"
+    return {
+        "version": __version__, "mode": "browser-automation-friendly downloads",
+        "base_url": base,
+        "auth": "Basic auth (configured user/password) or session cookie from /login?token=<password>; no credentials in the UI",
+        "ui": {"nav_button": '.nav-item[data-view="export"]', "view": "#view-export",
+               "topbar_button": "#download-btn", "manifest_pre": "#export-manifest",
+               "link_selector": "a[data-export]", "contract_endpoint": "/api/export/manifest"},
+        "endpoints": [
+            {"path": "/api/export/manifest", "method": "GET", "returns": "this contract (JSON)"},
+            {"path": "/api/export/events", "method": "GET", "formats": list(EXPORT_FORMATS),
+             "params": ["connector", "verdict", "format"], "returns": "generated security events"},
+            {"path": "/api/export/ui-interactions", "method": "GET", "formats": list(EXPORT_FORMATS),
+             "params": ["action", "view", "status", "format"], "returns": "local UI interaction telemetry"},
+            {"path": "/api/export/cls", "method": "GET", "formats": list(EXPORT_FORMATS),
+             "params": ["query", "minutes", "limit", "format"], "returns": "CLS SearchLog results"},
+            {"path": "/api/export/bundle", "method": "GET", "formats": ["zip"],
+             "returns": "events, UI interactions, CLS rows, status, config summary, reports and manifest"},
+        ],
+        "links": [
+            {"id": "export-events-jsonl", "href": "/api/export/events?format=jsonl"},
+            {"id": "export-events-json", "href": "/api/export/events?format=json"},
+            {"id": "export-events-csv", "href": "/api/export/events?format=csv"},
+            {"id": "export-ui-jsonl", "href": "/api/export/ui-interactions?format=jsonl"},
+            {"id": "export-ui-csv", "href": "/api/export/ui-interactions?format=csv"},
+            {"id": "export-cls-json", "href": "/api/export/cls?query=event_type:ui_interaction&minutes=10080&format=json"},
+            {"id": "export-cls-csv", "href": "/api/export/cls?query=*&minutes=10080&format=csv"},
+            {"id": "download-btn", "href": "/api/export/bundle"},
+        ],
+        "automation_steps": [
+            "Open /login?token=<password> once to obtain the HttpOnly session cookie",
+            "Click the Export nav button, or navigate directly to / and use #download-btn",
+            "Click any a[data-export] link; the response carries Content-Disposition: attachment",
+            "Analyze the downloaded JSONL/CSV with the log-* flow skills or /api/export/manifest",
+        ],
+    }
+
+
+@app.get("/api/export/manifest")
+async def export_manifest() -> dict[str, Any]:
+    """Machine-readable download contract for browser automation."""
+    return _export_contract()
+
+
+@app.get("/api/export/events")
+async def export_events(connector: str = "", verdict: str = "", format: str = "jsonl") -> Response:
+    return await asyncio.to_thread(_serialize, _event_rows(connector, verdict), format,
+                                   "sec-events", None, EXPORT_COLUMNS)
+
+
+@app.get("/api/export/ui-interactions")
+async def export_ui_interactions(action: str = "", view: str = "", status: str = "",
+                                 format: str = "jsonl") -> Response:
+    def build():
+        rows = _ui_rows()
+        for key, value in (("action", action), ("view", view), ("status", status)):
+            if value:
+                rows = [r for r in rows if r.get(key) == value]
+        return _serialize(rows, format, "ui-interactions")
+    return await asyncio.to_thread(build)
+
+
+@app.get("/api/export/cls")
+async def export_cls(query: str = "*", minutes: int = 180, limit: int = 100,
+                     format: str = "jsonl") -> Response:
+    def build():
+        rows, extra = _cls_rows(query, minutes, limit)
+        return _serialize(rows, format, "cls-logs", extra)
+    try:
+        return await asyncio.to_thread(build)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+def _bundle() -> bytes:
+    settings = load_settings()
+    status_snapshot = {
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "settings": settings,
+        "connectors": {name: EventStore(name).stats() for name in settings["connectors"]},
+        "cls_stream": cls_stream.status(), "ui_stats": ui_telemetry.stats(),
+        "manifest": _export_contract(),
+    }
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("README.txt", "sec-event-mcp log export bundle\n"
+                         "events.jsonl / events.csv: generated security events (canonical fields)\n"
+                         "ui_interactions.jsonl: local control-panel interaction telemetry\n"
+                         "cls_interactions.json: CLS rows for event_type:ui_interaction\n"
+                         "status.json: settings, connector stats, stream and UI stats\n"
+                         "manifest.json: download contract for browser automation\n"
+                         "reports/: verification reports when present\n")
+        rows = _event_rows()
+        archive.writestr("events.jsonl", "".join(json.dumps(r, separators=(",", ":"), sort_keys=True) + "\n"
+                                                 for r in rows))
+        archive.writestr("events.csv", _csv(rows, EXPORT_COLUMNS))
+        archive.writestr("ui_interactions.jsonl", "".join(
+            json.dumps(r, separators=(",", ":"), sort_keys=True) + "\n" for r in _ui_rows()))
+        try:
+            cls_rows, extra = _cls_rows("event_type:ui_interaction", 10080, 1000)
+            archive.writestr("cls_interactions.json", json.dumps({**extra, "items": cls_rows}, indent=2))
+        except Exception as exc:
+            archive.writestr("cls_interactions.json", json.dumps({"error": str(exc)}, indent=2))
+        archive.writestr("status.json", json.dumps(status_snapshot, indent=2))
+        archive.writestr("manifest.json", json.dumps(_export_contract(), indent=2))
+        folder = resolve(settings["results_dir"])
+        for path in sorted(folder.glob("*.json")):
+            archive.writestr(f"reports/{path.name}", path.read_text(encoding="utf-8", errors="replace"))
+    return buffer.getvalue()
+
+
+@app.get("/api/export/bundle")
+async def export_bundle() -> Response:
+    content = await asyncio.to_thread(_bundle)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    return _attachment(content, f"sec-event-mcp-logs-{stamp}.zip", "application/zip")
 
 
 @app.get("/api/events")

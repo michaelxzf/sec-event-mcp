@@ -24,6 +24,7 @@
       <button class="nav-item" data-view="tests"><i>✓</i> Tests &amp; Reports</button>
       <button class="nav-item" data-view="cls"><i>☁</i> CLS</button>
       <button class="nav-item" data-view="activity"><i>◉</i> Activity</button>
+      <button class="nav-item" data-view="export"><i>⤓</i> Export</button>
       <button class="nav-item" data-view="servers"><i>▤</i> Servers &amp; Logs</button>
     </nav>
     <div class="sidebar-foot">
@@ -42,6 +43,7 @@
       <div class="top-actions">
         <span class="live" id="live-indicator"><span class="dot"></span> connecting…</span>
         <a class="tag" id="public-link" href="#" target="_blank" rel="noreferrer">–</a>
+        <a class="btn ghost" id="download-btn" data-export="bundle" href="/api/export/bundle" download>⤓ Download logs</a>
         <button class="btn ghost" id="refresh-btn">↻ Refresh</button>
       </div>
     </header>
@@ -269,6 +271,50 @@
           <div class="card-head"><h2>Recent interactions</h2><span class="muted">local JSONL, newest first</span></div>
           <div class="table-wrap"><table id="ui-events-table"></table></div>
         </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-export">
+      <div class="card">
+        <div class="card-head"><h2>Download logs</h2><span class="tag">automation-ready</span></div>
+        <p class="muted">Direct <code>GET</code> downloads with <code>Content-Disposition: attachment</code>. Every link is a plain <code>&lt;a data-export&gt;</code> with a stable id, so browser automation can click it without running custom JavaScript. Auth uses the panel session cookie (or Basic auth); no credentials are embedded in the page.</p>
+        <div class="kpis" id="export-kpis"></div>
+        <div class="kv" id="export-contract"></div>
+      </div>
+      <div class="grid-2">
+        <div class="card"><div class="card-head"><h2>Generated security events</h2><span class="tag">100-event dataset</span></div>
+          <p class="muted">Canonical fields plus the platform-native document. CSV uses Datadog-style attributes and Splunk index/CIM columns.</p>
+          <div class="btn-row">
+            <a class="btn" id="export-events-jsonl" data-export="events" href="/api/export/events?format=jsonl" download>JSONL</a>
+            <a class="btn ghost" id="export-events-json" data-export="events" href="/api/export/events?format=json" download>JSON</a>
+            <a class="btn ghost" id="export-events-csv" data-export="events" href="/api/export/events?format=csv" download>CSV</a>
+          </div>
+        </div>
+        <div class="card"><div class="card-head"><h2>UI interaction telemetry</h2><span class="tag">local VM store</span></div>
+          <p class="muted">Measured clicks, view switches, form submits and API timings from <code>data/ui_interactions.jsonl</code>.</p>
+          <div class="btn-row">
+            <a class="btn" id="export-ui-jsonl" data-export="ui-interactions" href="/api/export/ui-interactions?format=jsonl" download>JSONL</a>
+            <a class="btn ghost" id="export-ui-csv" data-export="ui-interactions" href="/api/export/ui-interactions?format=csv" download>CSV</a>
+          </div>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="card"><div class="card-head"><h2>CLS query results</h2><span class="tag">SearchLog · CQL</span></div>
+          <p class="muted">Rows returned by the configured CLS topic. Change <code>query</code>, <code>minutes</code> and <code>limit</code> in the URL.</p>
+          <div class="btn-row">
+            <a class="btn" id="export-cls-json" data-export="cls" href="/api/export/cls?query=event_type:ui_interaction&minutes=10080&format=json" download>UI logs · JSON</a>
+            <a class="btn ghost" id="export-cls-csv" data-export="cls" href="/api/export/cls?query=*&minutes=10080&format=csv" download>All logs · CSV</a>
+          </div>
+        </div>
+        <div class="card"><div class="card-head"><h2>Everything as one ZIP</h2><span class="tag">one click</span></div>
+          <p class="muted">Events (JSONL + CSV), UI interactions, CLS interaction rows, status/config summary, verification reports and the automation manifest.</p>
+          <div class="btn-row">
+            <a class="btn" id="export-bundle" data-export="bundle" href="/api/export/bundle" download>⤓ Download bundle (ZIP)</a>
+          </div>
+        </div>
+      </div>
+      <div class="card"><div class="card-head"><h2>Automation contract</h2><span class="muted">GET /api/export/manifest</span></div>
+        <pre class="console tall" id="export-manifest">Loading download contract…</pre>
       </div>
     </section>
 

@@ -15,6 +15,7 @@ const TITLES = {
   tests: ['Tests & Reports', 'Run the verification suite and inspect reports'],
   cls: ['CLS', 'Auto-stream security events to Tencent Cloud CLS and query via MCP'],
   activity: ['Activity', 'Measured UI interactions, stored locally and in CLS'],
+  export: ['Export', 'Download logs for offline or automated analysis'],
   servers: ['Servers & Logs', 'Manage connector processes and inspect their logs'],
 };
 
@@ -619,6 +620,30 @@ $('#ui-mcp-query').addEventListener('click', async () => {
   } catch (err) { $('#ui-query-summary').textContent = err.message; toast(err.message, true); }
 });
 
+/* ---------- log downloads (automation-friendly static links) ---------- */
+async function loadExport() {
+  try {
+    const [contract, status, ui, cls] = await Promise.all([
+      api('/api/export/manifest'), api('/api/status'), api('/api/ui/stats'), api('/api/cls/status')]);
+    window.__EXPORT_CONTRACT__ = contract;
+    $('#export-manifest').textContent = json(contract);
+    $('#export-kpis').innerHTML = [
+      ['Security events', status.totals.total, 'generated dataset', 'accent'],
+      ['UI interactions', ui.total, `${ui.sessions} sessions`, ''],
+      ['CLS interactions', cls.status.ui.uploaded, `${cls.status.ui.pending} pending`, 'green'],
+      ['Download links', contract.links.length, 'stable ids · data-export', 'amber'],
+    ].map(([label, value, sub, k]) => `<div class="kpi ${k}"><div class="label">${label}</div><div class="value">${esc(value)}</div><div class="sub">${esc(sub)}</div></div>`).join('');
+    const kv = {
+      base_url: contract.base_url, auth: contract.auth,
+      nav_button: contract.ui.nav_button, view: contract.ui.view,
+      topbar_button: contract.ui.topbar_button, link_selector: contract.ui.link_selector,
+      contract_endpoint: contract.ui.contract_endpoint,
+      endpoints: contract.endpoints.map((e) => e.path).join(' · '),
+    };
+    $('#export-contract').innerHTML = Object.entries(kv).map(([k, v]) => `<div class="k">${esc(k)}</div><div class="v">${esc(v)}</div>`).join('');
+  } catch (err) { toast(err.message, true); }
+}
+
 /* ---------- tests, reports, servers, logs ---------- */
 async function runTest(name, outputSelector) {
   const outputs = [outputSelector, '#test-console', '#quick-output'].filter((s, i, a) => s && a.indexOf(s) === i);
@@ -697,6 +722,7 @@ async function refreshAll(showToast = false) {
     await loadReports();
     await loadCls();
     await loadUi();
+    await loadExport();
     if (showToast) toast('Refreshed.');
   } catch (err) {
     $('#live-indicator').textContent = 'backend unreachable';
