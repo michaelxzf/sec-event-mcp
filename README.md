@@ -1,0 +1,81 @@
+# sec-event-mcp
+
+Three independent **MCP connectors that generate synthetic security events** in
+three commonly used SIEM formats, plus MCP-client tooling to test them, generate a
+labelled 100-event dataset, and poll that dataset back through three different MCP
+transports.
+
+| Connector | Format | streamable-http | SSE | stdio |
+| --- | --- | --- | --- | --- |
+| `elastic` | Elastic Security / ECS 8.11 alert document | 8801 | 8901 | yes |
+| `splunk` | Splunk ES CIM fields in an HTTP Event Collector envelope | 8802 | 8902 | yes |
+| `wazuh` | Wazuh `alerts.json` alert document | 8803 | 8903 | yes |
+
+`elastic`, `splunk` and `wazuh` were chosen as the three most commonly used open
+SIEM/log stacks. Each connector is a separate MCP server with its own name, schema,
+tool surface, port and JSONL queue under `data/<connector>/events.jsonl`.
+
+## Event labels
+
+* `true_positive` ("genuine"): real malicious activity, e.g. reverse shell,
+  brute-force success, exfiltration, web shell. 10 scenarios, MITRE ATT&CK tagged.
+* `false_positive`: benign activity that looks like an alert, e.g. approved
+  vulnerability scanner, helpdesk password reset, scheduled backup, authorised
+  pentest. 10 scenarios, each with a `benign_reason`.
+
+Every record is an envelope with `id`, `connector`, `uid`, `verdict`,
+`ground_truth`, `scenario`, `generated_at` and the platform-native `event` document,
+so a detection pipeline can be scored against the ground truth.
+
+## Install and run
+
+```bash
+pip install -r requirements.txt
+./scripts/start_servers.sh      # loopback only; logs and pids in .pids/
+./scripts/stop_servers.sh
+```
+
+To register the connectors in an MCP client, use `mcp.example.json` (merge its
+`mcpServers` entries). Servers bind to `127.0.0.1` intentionally; use an SSH
+tunnel if remote access is required: `ssh -L 8801:127.0.0.1:8801 user@host`.
+
+## MCP tools and resources
+
+| Tool | Purpose |
+| --- | --- |
+| `health()` | connector identity, schema, version, queue depth |
+| `describe_schema()` | native field list, scenarios, sample document |
+| `generate_event(verdict?, seed?)` | generate and queue one labelled event |
+| `generate_batch(count, false_positive_count, seed?)` | exact verdict split |
+| `poll_events(since_id?, limit?, verdict?)` | cursor-based queue polling |
+| `stats()` | counts by verdict and scenario |
+| `reset()` | clear the connector queue |
+
+Resource: `events://<connector>/recent` returns the last 10 events as JSON.
+
+## Workflow
+
+```bash
+python3 scripts/smoke_test.py       # 1. test all three connectors over streamable-http
+python3 scripts/generate_100.py     # 2. exactly 100 events: 33 FP (1/3), 67 genuine (2/3)
+python3 scripts/final_poll_test.py  # 3. poll via stdio / SSE / streamable-http
+```
+
+`generate_100.py` splits the workload 34/33/33 across the connectors with 11 false
+positives each, giving exactly 33 false positive and 67 genuine events (the exact
+integer approximation of 1/3 and 2/3 of 100). Generation is seeded and deterministic;
+`reset()` makes the dataset reproducible. Reports are written to `results/`.
+
+`final_poll_test.py` is the "poll them differently" step: `elastic` is spawned as a
+**stdio** subprocess and polled in 7-event pages, `splunk` is reached over legacy
+**HTTP+SSE** in 5-event pages and cross-checked with an MCP **resource** read,
+`wazuh` is reached over **streamable-http** in one page and cross-checked with
+`stats()`. It then reconciles all 100 events, verifies unique ids/uids, native
+schema fields and the 33/67 split.
+
+## Notes
+
+* All events are synthetic; no real user, host or incident data is used.
+* Queues are plain JSONL with file locking, so every transport of a connector sees
+  the same events and polling is restartable via `since_id`.
+* No credentials are stored in this repository.

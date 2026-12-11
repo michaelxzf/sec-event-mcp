@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "sec-events-elastic": {
+      "url": "http://127.0.0.1:8801/mcp"
+    },
+    "sec-events-splunk": {
+      "url": "http://127.0.0.1:8802/mcp"
+    },
+    "sec-events-wazuh": {
+      "url": "http://127.0.0.1:8803/mcp"
+    },
+    "sec-events-wazuh-stdio": {
+      "command": "python3",
+      "args": ["-m", "sec_event_mcp.server", "--connector", "wazuh", "--transport", "stdio"]
+    }
+  }
+}
