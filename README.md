@@ -283,6 +283,40 @@ python3 -m http.server 8931 --directory results   # open http://127.0.0.1:8931/f
 Outputs are `results/fp_correlation.json`, `results/fp_3d_analysis_N.html`,
 `results/fp_triage_report.md` and `results/fp_triage_summary.json` (gitignored).
 
+## Ordered log-analysis flow (10 skills)
+
+Ten skills run as a **flow** (ordered left-to-right pipeline), each with a
+Datadog Log Management / Splunk analogue. The shared deterministic engine is
+`sec_event_mcp/logflow.py` (`STAGES`); the ordered machine-readable list is
+`.workbuddy/skills/flow-manifest.json`, which WorkBuddy can cross-check against
+`~/.workbuddy/skills` and `quick_validate.py`.
+
+| # | Skill | Datadog analogue | Splunk analogue |
+| --- | --- | --- | --- |
+| 1 | `log-ingest-inventory` | log sources / facets | `\| metadata type=sourcetypes` |
+| 2 | `log-schema-normalization` | standard attributes | CIM data models / `props.conf` |
+| 3 | `log-quality-audit` | log index quality | `_indextime` lag / `\| dbinspect` |
+| 4 | `log-correlation-engine` | log/trace correlation | `transaction` / `stats by` |
+| 5 | `log-false-positive-filter` | monitor muting / Downtime | ES notable suppression |
+| 6 | `log-anomaly-baseline` | anomaly monitors | ITSI / `\| anomalydetection` |
+| 7 | `log-mitre-mapping` | security signals | ES MITRE lookups / risk scores |
+| 8 | `log-incident-timeline` | event stream | `timechart` / `transaction` |
+| 9 | `log-metrics-dashboard` | dashboard widgets | `stats` / `timechart` |
+| 10 | `log-flow-diagram` | service map / pipeline view | data-flow diagrams |
+
+Stage 5 invokes the `fp-correlation-analyst` engine so rulings stay consistent
+with the standalone triage skills. Stage 10 draws a flat directed flow diagram
+instead of a 3D scene.
+
+```bash
+SEC_EVENT_WEB_PASSWORD=<password> python3 -m sec_event_mcp.logflow --output results/logflow.json
+python3 .workbuddy/skills/log-flow-diagram/scripts/draw_flow.py
+python3 -m http.server 8932 --directory results   # open http://127.0.0.1:8932/logflow_diagram.html
+```
+
+Each skill also has `scripts/run_stage.py` (stage 10: `scripts/draw_flow.py`) to
+run its own stage and write `results/logflow_<stage>.json`.
+
 ## Notes
 
 * All events are synthetic; no real user, host or incident data is used.

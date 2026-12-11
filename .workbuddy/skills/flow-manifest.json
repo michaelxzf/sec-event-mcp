@@ -1,0 +1,126 @@
+{
+  "mode": "flow",
+  "version": "1.0",
+  "skill_count": 10,
+  "engine": "sec_event_mcp/logflow.py",
+  "flow_output": "results/logflow.json",
+  "diagram": "results/logflow_diagram.html",
+  "install_path": "~/.workbuddy/skills/<skill>",
+  "cross_check": [
+    "python3 quick_validate.py .workbuddy/skills/<skill>",
+    "ls ~/.workbuddy/skills",
+    "SEC_EVENT_WEB_PASSWORD=<password> python3 -m sec_event_mcp.logflow"
+  ],
+  "stages": [
+    {
+      "order": 1,
+      "skill": "log-ingest-inventory",
+      "stage": "ingest_inventory",
+      "title": "Ingestion inventory",
+      "vendor": {
+        "datadog": "Log sources, facets and indexes",
+        "splunk": "| metadata type=sourcetypes / indexes"
+      },
+      "script": ".workbuddy/skills/log-ingest-inventory/scripts/run_stage.py"
+    },
+    {
+      "order": 2,
+      "skill": "log-schema-normalization",
+      "stage": "schema_normalization",
+      "title": "Schema normalization",
+      "vendor": {
+        "datadog": "Standard attributes (service, env, host, source, status)",
+        "splunk": "CIM data models / props.conf"
+      },
+      "script": ".workbuddy/skills/log-schema-normalization/scripts/run_stage.py"
+    },
+    {
+      "order": 3,
+      "skill": "log-quality-audit",
+      "stage": "quality_audit",
+      "title": "Log quality audit",
+      "vendor": {
+        "datadog": "Log indexes and quality metrics",
+        "splunk": "_indextime lag / | dbinspect"
+      },
+      "script": ".workbuddy/skills/log-quality-audit/scripts/run_stage.py"
+    },
+    {
+      "order": 4,
+      "skill": "log-correlation-engine",
+      "stage": "correlation_engine",
+      "title": "Correlation engine",
+      "vendor": {
+        "datadog": "Trace/log correlation by attributes",
+        "splunk": "transaction / stats by fields"
+      },
+      "script": ".workbuddy/skills/log-correlation-engine/scripts/run_stage.py"
+    },
+    {
+      "order": 5,
+      "skill": "log-false-positive-filter",
+      "stage": "false_positive_filter",
+      "title": "False-positive filter",
+      "vendor": {
+        "datadog": "Monitor muting / Downtime",
+        "splunk": "ES notable event suppression"
+      },
+      "script": ".workbuddy/skills/log-false-positive-filter/scripts/run_stage.py"
+    },
+    {
+      "order": 6,
+      "skill": "log-anomaly-baseline",
+      "stage": "anomaly_baseline",
+      "title": "Anomaly baseline",
+      "vendor": {
+        "datadog": "Anomaly monitors",
+        "splunk": "ITSI / | anomalydetection"
+      },
+      "script": ".workbuddy/skills/log-anomaly-baseline/scripts/run_stage.py"
+    },
+    {
+      "order": 7,
+      "skill": "log-mitre-mapping",
+      "stage": "mitre_mapping",
+      "title": "MITRE ATT&CK mapping",
+      "vendor": {
+        "datadog": "Security signals",
+        "splunk": "ES MITRE lookups / risk scores"
+      },
+      "script": ".workbuddy/skills/log-mitre-mapping/scripts/run_stage.py"
+    },
+    {
+      "order": 8,
+      "skill": "log-incident-timeline",
+      "stage": "incident_timeline",
+      "title": "Incident timeline",
+      "vendor": {
+        "datadog": "Event stream",
+        "splunk": "timechart / transaction"
+      },
+      "script": ".workbuddy/skills/log-incident-timeline/scripts/run_stage.py"
+    },
+    {
+      "order": 9,
+      "skill": "log-metrics-dashboard",
+      "stage": "metrics_dashboard",
+      "title": "Metrics dashboard",
+      "vendor": {
+        "datadog": "Dashboard widgets / monitors",
+        "splunk": "stats / timechart / datamodel"
+      },
+      "script": ".workbuddy/skills/log-metrics-dashboard/scripts/run_stage.py"
+    },
+    {
+      "order": 10,
+      "skill": "log-flow-diagram",
+      "stage": "flow_diagram",
+      "title": "Flow visualization",
+      "vendor": {
+        "datadog": "Service map / pipeline view",
+        "splunk": "Data flow / lineage diagrams"
+      },
+      "script": ".workbuddy/skills/log-flow-diagram/scripts/draw_flow.py"
+    }
+  ]
+}
