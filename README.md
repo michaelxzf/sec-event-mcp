@@ -256,6 +256,33 @@ event_type:ui_interaction | SELECT action, count(*) as cnt GROUP BY action
 event_type:ui_interaction AND action:api | SELECT target, avg(duration_ms) as avg_ms GROUP BY target
 ```
 
+## Expert skills for WorkBuddy
+
+Four project skills live under `.workbuddy/skills/` and are installed as user
+skills (`cp -R .workbuddy/skills/* ~/.workbuddy/skills/`):
+
+| Skill | Purpose |
+| --- | --- |
+| `cls-ui-telemetry` | query UI interaction measurements in the local JSONL and CLS |
+| `fp-correlation-analyst` | evidence-weighted false-positive rulings from benign context, shared `(action, technique)` signature groups, entity proximity and MITRE risk |
+| `fp-3d-analysis-diagram` | standalone interactive 3D diagram explaining why an alert is plausibly ruled out |
+| `fp-triage-workflow` | chain correlation, diagrams and a Markdown triage report |
+
+The correlation logic is a deterministic expert system (no model calls, no label
+leakage: `verdict`, `ground_truth` and `labels.ground_truth` are excluded from
+features). On the 100-event dataset the conservative threshold `4.0` rules out
+33/33 false positives with precision 1.0; a 50%-context-masked ablation at
+threshold `1.5` recovers 6 rulings purely from correlation at precision 0.95.
+
+```bash
+SEC_EVENT_WEB_PASSWORD=<password> python3 \
+  .workbuddy/skills/fp-triage-workflow/scripts/triage.py --diagrams 3 --include-kept
+python3 -m http.server 8931 --directory results   # open http://127.0.0.1:8931/fp_3d_analysis_1.html
+```
+
+Outputs are `results/fp_correlation.json`, `results/fp_3d_analysis_N.html`,
+`results/fp_triage_report.md` and `results/fp_triage_summary.json` (gitignored).
+
 ## Notes
 
 * All events are synthetic; no real user, host or incident data is used.
