@@ -13,15 +13,18 @@ from mcp.client.sse import sse_client
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.client.streamable_http import streamablehttp_client
 
-from .core import CONNECTORS
+from .config import TRANSPORTS as CONFIG_TRANSPORTS
+from .config import load_settings
 
-TRANSPORTS = ("stdio", "sse", "streamable-http")
+TRANSPORTS = CONFIG_TRANSPORTS
 
 
 @asynccontextmanager
-async def connect(connector: str, transport: str, host: str = "127.0.0.1"):
+async def connect(connector: str, transport: str, host: str | None = None):
     """Yield an initialized ClientSession over the requested MCP transport."""
-    cfg = CONNECTORS[connector]
+    settings = load_settings()
+    host = host or settings["host"]
+    cfg = settings["connectors"][connector]
     if transport == "stdio":
         params = StdioServerParameters(
             command=sys.executable,

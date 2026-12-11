@@ -1,0 +1,61 @@
+{
+  "project": "sec-event-mcp",
+  "version": "1.0.0",
+  "github_repo": "https://github.com/michaelxzf/sec-event-mcp",
+  "host": "127.0.0.1",
+  "data_dir": "data",
+  "results_dir": "results",
+  "pids_dir": ".pids",
+  "seed": 20261211,
+  "web": {
+    "host": "127.0.0.1",
+    "port": 8088
+  },
+  "transports": ["stdio", "sse", "streamable-http"],
+  "tools": ["health", "describe_schema", "generate_event", "generate_batch", "poll_events", "stats", "reset"],
+  "resources": ["events://<connector>/recent"],
+  "connectors": {
+    "elastic": {
+      "enabled": true,
+      "name": "sec-events-elastic",
+      "title": "Elastic Security (ECS 8.11) event generator",
+      "format": "Elastic Common Schema 8.11 / Elastic Security alert",
+      "index": ".alerts-security.alerts",
+      "transport": "streamable-http",
+      "port": 8801,
+      "sse_port": 8901
+    },
+    "splunk": {
+      "enabled": true,
+      "name": "sec-events-splunk",
+      "title": "Splunk Enterprise Security (CIM / HEC) event generator",
+      "format": "Splunk Common Information Model over HTTP Event Collector",
+      "index": "notable",
+      "transport": "streamable-http",
+      "port": 8802,
+      "sse_port": 8902
+    },
+    "wazuh": {
+      "enabled": true,
+      "name": "sec-events-wazuh",
+      "title": "Wazuh (alert JSON) event generator",
+      "format": "Wazuh alert JSON (alerts.json)",
+      "index": "wazuh-alerts-*",
+      "transport": "streamable-http",
+      "port": 8803,
+      "sse_port": 8903
+    }
+  },
+  "generation": {
+    "total": 100,
+    "false_positive": 33,
+    "true_positive": 67,
+    "plan": { "elastic": 34, "splunk": 33, "wazuh": 33 },
+    "false_positive_per_connector": { "elastic": 11, "splunk": 11, "wazuh": 11 }
+  },
+  "polling": {
+    "default_limit": 50,
+    "page_sizes": { "elastic": 7, "splunk": 5, "wazuh": 100 },
+    "transports": { "elastic": "stdio", "splunk": "sse", "wazuh": "streamable-http" }
+  }
+}

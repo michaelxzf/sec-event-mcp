@@ -1,0 +1,303 @@
+"""FastAPI control plane for the security event MCP connectors.
+
+Run with: python3 -m uvicorn sec_event_mcp.web:app --host 127.0.0.1 --port 8088
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+from fastapi import Body, FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import __version__
+from .client import TRANSPORTS, call, connect, poll_all
+from .config import (CONFIG_PATH, ROOT, endpoints, launch_plan, load_settings,
+                     resolve, save_settings, validate)
+from .core import (FALSE_POSITIVE, TRUE_POSITIVE, EventStore, FP_SCENARIOS,
+                   TP_SCENARIOS, build_event, store_path)
+
+app = FastAPI(title="Security Event MCP Control Panel", version=__version__)
+WEB_DIR = ROOT / "web"
+app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
+
+SCRIPTS = {
+    "smoke": "scripts/smoke_test.py",
+    "generate100": "scripts/generate_100.py",
+    "final": "scripts/final_poll_test.py",
+}
+SERVER_ACTIONS = {"start": "scripts/start_servers.sh", "stop": "scripts/stop_servers.sh"}
+
+
+@app.get("/")
+async def index() -> FileResponse:
+    return FileResponse(WEB_DIR / "index.html")
+
+
+def _scenario_catalog() -> dict[str, list[dict[str, Any]]]:
+    def as_dict(items):
+        return [{"name": s.name, "verdict": s.verdict, "category": s.category,
+                 "action": s.action, "technique": s.technique,
+                 "description": s.description, "benign_reason": s.benign_reason}
+                for s in items]
+    return {TRUE_POSITIVE: as_dict(TP_SCENARIOS), FALSE_POSITIVE: as_dict(FP_SCENARIOS)}
+
+
+def _schemas(settings: dict[str, Any]) -> dict[str, Any]:
+    result = {}
+    for name in settings["connectors"]:
+        sample = build_event(name, 1, settings["seed"], TRUE_POSITIVE)["event"]
+        result[name] = {
+            "top_level_fields": sorted(sample),
+            "nested_fields": sorted(f"{k}.{sub}" for k, v in sample.items()
+                                    if isinstance(v, dict) for sub in v),
+            "sample": sample,
+        }
+    return result
+
+
+def _config_view() -> dict[str, Any]:
+    settings = load_settings()
+    return {
+        "settings": settings,
+        "derived": {
+            "root": str(ROOT),
+            "config_path": str(CONFIG_PATH),
+            "endpoints": endpoints(settings),
+            "launch_plan": launch_plan(settings),
+            "schemas": _schemas(settings),
+            "scenarios": _scenario_catalog(),
+            "verdicts": [TRUE_POSITIVE, FALSE_POSITIVE],
+            "transports": list(TRANSPORTS),
+            "queue_files": {name: str(store_path(name))
+                            for name in settings["connectors"]},
+            "scripts": SCRIPTS,
+            "version": __version__,
+        },
+    }
+
+
+@app.get("/api/config")
+async def get_config() -> dict[str, Any]:
+    return _config_view()
+
+
+@app.put("/api/config")
+async def put_config(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    try:
+        save_settings(payload)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _config_view()
+
+
+@app.post("/api/config/reset")
+async def reset_config() -> dict[str, Any]:
+    default_path = ROOT / "config" / "settings.default.json"
+    if not default_path.exists():
+        raise HTTPException(status_code=404, detail="default settings file is missing")
+    return await put_config(json.loads(default_path.read_text(encoding="utf-8")))
+
+
+def _pid_state(settings: dict[str, Any]) -> list[dict[str, Any]]:
+    pids_dir = resolve(settings["pids_dir"])
+    states = []
+    for item in launch_plan(settings):
+        pidfile = pids_dir / f"{item['name']}.pid"
+        pid = int(pidfile.read_text().strip()) if pidfile.exists() and pidfile.read_text().strip().isdigit() else None
+        alive = False
+        if pid:
+            try:
+                Path(f"/proc/{pid}").stat()
+                alive = True
+            except OSError:
+                alive = False
+        states.append({**item, "pid": pid, "alive": alive,
+                       "log": str(pids_dir / f"{item['name']}.log")})
+    return states
+
+
+async def _mcp(connector: str, transport: str, tool: str,
+               args: dict[str, Any] | None = None, timeout: float = 20) -> Any:
+    settings = load_settings()
+    if connector not in settings["connectors"]:
+        raise HTTPException(status_code=400, detail=f"unknown connector: {connector}")
+    if transport not in TRANSPORTS:
+        raise HTTPException(status_code=400, detail=f"unknown transport: {transport}")
+    try:
+        async with asyncio.timeout(timeout):
+            async with connect(connector, transport) as session:
+                return await call(session, tool, args)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"MCP {connector}/{transport} {tool}: {exc}") from exc
+
+
+@app.get("/api/status")
+async def status() -> dict[str, Any]:
+    settings = load_settings()
+    servers = _pid_state(settings)
+
+    async def connector_state(name: str, cfg: dict[str, Any]) -> dict[str, Any]:
+        store = EventStore(name)
+        stats = store.stats()
+        health: dict[str, Any] | None = None
+        error: str | None = None
+        try:
+            async with asyncio.timeout(8):
+                async with connect(name, cfg["transport"]) as session:
+                    health = await call(session, "health")
+                    tools = [t.name for t in (await session.list_tools()).tools]
+        except Exception as exc:
+            tools = []
+            error = str(exc)
+        return {
+            "name": name, "enabled": cfg["enabled"], "server_name": cfg["name"],
+            "title": cfg["title"], "format": cfg["format"], "index": cfg["index"],
+            "transport": cfg["transport"], "port": cfg["port"], "sse_port": cfg["sse_port"],
+            "endpoints": endpoints(settings)[name], "queue": stats,
+            "queue_file": str(store_path(name)), "tools": tools,
+            "health": health, "online": health is not None, "error": error,
+        }
+
+    states = await asyncio.gather(*(connector_state(n, c) for n, c in settings["connectors"].items()))
+    totals = {TRUE_POSITIVE: sum(s["queue"]["by_verdict"].get(TRUE_POSITIVE, 0) for s in states),
+              FALSE_POSITIVE: sum(s["queue"]["by_verdict"].get(FALSE_POSITIVE, 0) for s in states)}
+    return {
+        "connectors": list(states), "servers": servers,
+        "totals": {"total": sum(totals.values()), "by_verdict": totals},
+        "web": settings["web"], "version": __version__,
+        "github_repo": settings["github_repo"],
+        "reports": [p.name for p in sorted(resolve(settings["results_dir"]).glob("*.json"))]
+        if resolve(settings["results_dir"]).exists() else [],
+    }
+
+
+@app.post("/api/generate")
+async def generate(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    connector = payload.get("connector")
+    transport = payload.get("transport") or load_settings()["connectors"][connector]["transport"]
+    if payload.get("reset"):
+        await _mcp(connector, transport, "reset")
+    return await _mcp(connector, transport, "generate_batch", {
+        "count": int(payload.get("count", 10)),
+        "false_positive_count": int(payload.get("false_positive_count", 0)),
+        "seed": int(payload.get("seed", load_settings()["seed"])),
+    })
+
+
+@app.post("/api/event")
+async def generate_one(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    connector = payload.get("connector")
+    transport = payload.get("transport") or load_settings()["connectors"][connector]["transport"]
+    args = {"seed": int(payload.get("seed", load_settings()["seed"]))}
+    if payload.get("verdict"):
+        args["verdict"] = payload["verdict"]
+    return await _mcp(connector, transport, "generate_event", args)
+
+
+@app.post("/api/reset")
+async def reset_queue(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    connector = payload.get("connector")
+    transport = payload.get("transport") or load_settings()["connectors"][connector]["transport"]
+    return await _mcp(connector, transport, "reset")
+
+
+@app.post("/api/poll")
+async def poll(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    connector = payload.get("connector")
+    transport = payload.get("transport") or load_settings()["polling"]["transports"][connector]
+    args = {
+        "since_id": int(payload.get("since_id", 0)),
+        "limit": int(payload.get("limit", load_settings()["polling"]["default_limit"])),
+    }
+    if payload.get("verdict"):
+        args["verdict"] = payload["verdict"]
+    try:
+        async with asyncio.timeout(30):
+            async with connect(connector, transport) as session:
+                if payload.get("drain"):
+                    events = await poll_all(session, limit=args["limit"])
+                    return {"connector": connector, "transport": transport, "mode": "drain",
+                            "count": len(events), "events": events,
+                            "next_since_id": events[-1]["id"] if events else args["since_id"],
+                            "remaining": 0}
+                return {"connector": connector, "transport": transport, "mode": "page",
+                        **(await call(session, "poll_events", args))}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"MCP poll {connector}/{transport}: {exc}") from exc
+
+
+@app.get("/api/events")
+async def events(connector: str | None = None, verdict: str | None = None,
+                 limit: int = 50, offset: int = 0) -> dict[str, Any]:
+    settings = load_settings()
+    names = [connector] if connector else list(settings["connectors"])
+    if any(n not in settings["connectors"] for n in names):
+        raise HTTPException(status_code=400, detail="unknown connector")
+    if verdict and verdict not in (TRUE_POSITIVE, FALSE_POSITIVE):
+        raise HTTPException(status_code=400, detail="unknown verdict")
+    items = [e for name in names for e in EventStore(name).load()]
+    if verdict:
+        items = [e for e in items if e["verdict"] == verdict]
+    items.sort(key=lambda e: (e["generated_at"], e["connector"], e["id"]))
+    return {"total": len(items), "offset": offset, "limit": limit,
+            "by_verdict": {v: sum(e["verdict"] == v for e in items)
+                           for v in (TRUE_POSITIVE, FALSE_POSITIVE)},
+            "items": items[offset: offset + max(1, limit)]}
+
+
+@app.get("/api/reports")
+async def reports() -> dict[str, Any]:
+    folder = resolve(load_settings()["results_dir"])
+    result = {}
+    for path in sorted(folder.glob("*.json")):
+        try:
+            result[path.name] = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            result[path.name] = {"error": "invalid JSON"}
+    return {"folder": str(folder), "reports": result}
+
+
+async def _run(args: list[str], timeout: float = 180) -> dict[str, Any]:
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *args, cwd=ROOT, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+        output, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        return {"command": " ".join(args), "exit_code": proc.returncode,
+                "output": output.decode(errors="replace")}
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(status_code=504, detail="command timed out") from exc
+
+
+@app.post("/api/test/{name}")
+async def run_test(name: str) -> dict[str, Any]:
+    if name not in SCRIPTS:
+        raise HTTPException(status_code=404, detail="unknown test")
+    return await _run([sys.executable, str(ROOT / SCRIPTS[name])])
+
+
+@app.post("/api/servers/{action}")
+async def servers(action: str) -> dict[str, Any]:
+    if action == "restart":
+        first = await _run(["bash", str(ROOT / SERVER_ACTIONS["stop"])], timeout=30)
+        second = await _run(["bash", str(ROOT / SERVER_ACTIONS["start"])], timeout=30)
+        return {"exit_code": second["exit_code"], "output": first["output"] + second["output"]}
+    if action not in SERVER_ACTIONS:
+        raise HTTPException(status_code=404, detail="unknown action")
+    return await _run(["bash", str(ROOT / SERVER_ACTIONS[action])], timeout=30)
+
+
+@app.get("/api/logs")
+async def logs(name: str = "elastic", lines: int = 80) -> dict[str, Any]:
+    folder = resolve(load_settings()["pids_dir"])
+    path = folder / f"{name}.log"
+    if not path.exists():
+        raise HTTPException(status_code=404, detail=f"no log for {name}")
+    text = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    return {"name": name, "path": str(path), "lines": text[-max(1, lines):]}

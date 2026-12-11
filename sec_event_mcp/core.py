@@ -19,36 +19,12 @@ from pathlib import Path
 from typing import Any
 
 from . import formats
+from .config import load_settings, resolve
 
 TRUE_POSITIVE = "true_positive"
 FALSE_POSITIVE = "false_positive"
 
-CONNECTORS = {
-    "elastic": {
-        "name": "sec-events-elastic",
-        "title": "Elastic Security (ECS 8.11) event generator",
-        "port": 8801,
-        "sse_port": 8901,
-        "format": "Elastic Common Schema 8.11 / Elastic Security alert",
-        "index": ".alerts-security.alerts",
-    },
-    "splunk": {
-        "name": "sec-events-splunk",
-        "title": "Splunk Enterprise Security (CIM / HEC) event generator",
-        "port": 8802,
-        "sse_port": 8902,
-        "format": "Splunk Common Information Model over HTTP Event Collector",
-        "index": "notable",
-    },
-    "wazuh": {
-        "name": "sec-events-wazuh",
-        "title": "Wazuh (alert JSON) event generator",
-        "port": 8803,
-        "sse_port": 8903,
-        "format": "Wazuh alert JSON (alerts.json)",
-        "index": "wazuh-alerts-*",
-    },
-}
+CONNECTORS = load_settings()["connectors"]
 
 
 @dataclass(frozen=True)
@@ -120,7 +96,7 @@ FP_SCENARIOS = [
 
 SCENARIOS = {TRUE_POSITIVE: TP_SCENARIOS, FALSE_POSITIVE: FP_SCENARIOS}
 
-DATA_ROOT = Path(os.environ.get("SEC_EVENT_DATA_DIR", Path(__file__).resolve().parent.parent / "data"))
+DATA_ROOT = Path(os.environ.get("SEC_EVENT_DATA_DIR", resolve(load_settings()["data_dir"])))
 
 
 def connector_dir(connector: str) -> Path:

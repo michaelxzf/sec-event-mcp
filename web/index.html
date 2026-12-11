@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Security Event MCP · Control Panel</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">SE<span>//</span>MCP</div>
+      <small>Control Panel</small>
+    </div>
+    <nav id="nav">
+      <button class="nav-item active" data-view="dashboard"><i>▦</i> Dashboard</button>
+      <button class="nav-item" data-view="settings"><i>⚙</i> Settings</button>
+      <button class="nav-item" data-view="connectors"><i>◈</i> Connectors</button>
+      <button class="nav-item" data-view="generate"><i>＋</i> Generate</button>
+      <button class="nav-item" data-view="poll"><i>⇄</i> Poll</button>
+      <button class="nav-item" data-view="events"><i>☰</i> Events</button>
+      <button class="nav-item" data-view="tests"><i>✓</i> Tests &amp; Reports</button>
+      <button class="nav-item" data-view="servers"><i>▤</i> Servers &amp; Logs</button>
+    </nav>
+    <div class="sidebar-foot">
+      <div class="foot-row"><span>Version</span><b id="foot-version">–</b></div>
+      <div class="foot-row"><span>Transports</span><b>3</b></div>
+      <a id="github-link" href="#" target="_blank" rel="noreferrer">GitHub repository ↗</a>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <h1 id="view-title">Dashboard</h1>
+        <p id="view-subtitle">Live state of the MCP security event generators</p>
+      </div>
+      <div class="top-actions">
+        <span class="live" id="live-indicator"><span class="dot"></span> connecting…</span>
+        <button class="btn ghost" id="refresh-btn">↻ Refresh</button>
+      </div>
+    </header>
+    <div id="toast" class="toast"></div>
+
+    <section class="view active" id="view-dashboard">
+      <div class="kpis" id="kpis"></div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h2>Dataset split</h2><span class="tag" id="split-label">–</span></div>
+          <div class="split-bar" id="split-bar"></div>
+          <div class="split-legend"><span><i class="sw genuine"></i> Genuine (true positive)</span><span><i class="sw false"></i> False positive</span></div>
+          <p class="muted" id="split-note"></p>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Configured settings</h2><span class="tag" id="config-path-tag">–</span></div>
+          <div class="kv" id="config-summary"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Connector status</h2><span class="muted">health over configured transport</span></div>
+        <div class="table-wrap"><table id="status-table"></table></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Launch plan</h2><span class="muted">processes derived from settings</span></div>
+        <div class="chips" id="launch-chips"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Quick actions</h2></div>
+        <div class="btn-row">
+          <button class="btn" data-test="smoke">Run smoke test</button>
+          <button class="btn" data-test="generate100">Generate configured dataset</button>
+          <button class="btn" data-test="final">Run final poll test</button>
+        </div>
+        <pre class="console" id="quick-output">Output will appear here.</pre>
+      </div>
+    </section>
+
+    <section class="view" id="view-settings">
+      <div class="card">
+        <div class="card-head">
+          <h2>All configured settings</h2>
+          <div class="btn-row">
+            <button class="btn ghost" id="raw-toggle">View raw JSON</button>
+            <button class="btn ghost" id="defaults-btn">Restore defaults</button>
+            <button class="btn" id="save-settings">Save settings</button>
+          </div>
+        </div>
+        <p class="muted">Every key in <code>config/settings.json</code> is editable here. Port, transport and enabled changes need a server restart (Servers &amp; Logs → Restart). Generation and polling changes apply immediately.</p>
+        <div id="settings-form" class="settings-form"></div>
+      </div>
+      <div class="card hidden" id="raw-card">
+        <div class="card-head"><h2>Raw JSON</h2><button class="btn" id="save-raw">Save raw JSON</button></div>
+        <textarea id="raw-json" class="json-editor" spellcheck="false"></textarea>
+      </div>
+    </section>
+
+    <section class="view" id="view-connectors">
+      <div class="card"><div class="card-head"><h2>Connector details</h2><span class="muted">configuration, endpoints, tools and native schema</span></div>
+        <div id="connector-cards" class="grid-3"></div>
+      </div>
+      <div class="card"><div class="card-head"><h2>Scenario catalog</h2><span class="muted">ground-truth templates used by the generators</span></div>
+        <div class="grid-2" id="scenario-catalog"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-generate">
+      <div class="grid-2">
+        <div class="card"><div class="card-head"><h2>Generate events</h2><span class="tag">MCP generate_batch / generate_event</span></div>
+          <form id="generate-form" class="form">
+            <label>Connector<select name="connector" id="gen-connector"></select></label>
+            <label>Transport<select name="transport" id="gen-transport"></select></label>
+            <label>Count<input type="number" name="count" value="10" min="0"></label>
+            <label>False positives<input type="number" name="false_positive_count" value="0" min="0"></label>
+            <label>Seed<input type="number" name="seed" id="gen-seed"></label>
+            <label class="check"><input type="checkbox" name="reset"> Clear queue first</label>
+            <div class="btn-row"><button class="btn" type="submit">Generate batch</button>
+              <button class="btn ghost" type="button" id="gen-one">Generate one event</button>
+              <button class="btn ghost" type="button" id="gen-reset">Reset queue</button></div>
+          </form>
+          <pre class="console" id="generate-result">Result will appear here.</pre>
+        </div>
+        <div class="card"><div class="card-head"><h2>Configured dataset plan</h2><button class="btn ghost" id="run-dataset">Run generate_100.py</button></div>
+          <div id="generation-plan"></div>
+          <pre class="console" id="dataset-output">Output will appear here.</pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-poll">
+      <div class="card"><div class="card-head"><h2>Poll queue via MCP</h2><span class="tag" id="poll-tag">–</span></div>
+        <form id="poll-form" class="form horizontal">
+          <label>Connector<select name="connector" id="poll-connector"></select></label>
+          <label>Transport<select name="transport" id="poll-transport"></select></label>
+          <label>Since ID<input type="number" name="since_id" value="0" min="0"></label>
+          <label>Limit<input type="number" name="limit" id="poll-limit" min="1"></label>
+          <label>Verdict<select name="verdict"><option value="">All</option><option value="true_positive">Genuine</option><option value="false_positive">False positive</option></select></label>
+          <label class="check"><input type="checkbox" name="drain"> Drain all pages</label>
+          <button class="btn" type="submit">Poll</button>
+        </form>
+        <div id="poll-summary" class="muted"></div>
+      </div>
+      <div class="grid-2">
+        <div class="card"><div class="card-head"><h2>Events</h2></div><div class="table-wrap"><table id="poll-table"></table></div></div>
+        <div class="card"><div class="card-head"><h2>Native document</h2><span class="muted">click an event</span></div><pre class="console tall" id="poll-detail">Select an event to inspect its platform-native payload.</pre></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-events">
+      <div class="card"><div class="card-head"><h2>Dataset browser</h2><span class="muted">all queued events across connectors</span></div>
+        <form id="event-filters" class="form horizontal">
+          <label>Connector<select name="connector"><option value="">All</option></select></label>
+          <label>Verdict<select name="verdict"><option value="">All</option><option value="true_positive">Genuine</option><option value="false_positive">False positive</option></select></label>
+          <label>Limit<input type="number" name="limit" value="50" min="1"></label>
+          <button class="btn" type="submit">Load events</button>
+        </form>
+        <div id="events-summary" class="muted"></div>
+      </div>
+      <div class="grid-2">
+        <div class="card"><div class="table-wrap"><table id="events-table"></table></div></div>
+        <div class="card"><div class="card-head"><h2>Event detail</h2></div><pre class="console tall" id="events-detail">Select an event to inspect it.</pre></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-tests">
+      <div class="card"><div class="card-head"><h2>Test runners</h2><span class="muted">executed on the host running the connectors</span></div>
+        <div class="btn-row">
+          <button class="btn" data-test="smoke">Smoke test</button>
+          <button class="btn" data-test="generate100">Generate 100</button>
+          <button class="btn" data-test="final">Final poll test</button>
+        </div>
+        <pre class="console" id="test-console">Output will appear here.</pre>
+      </div>
+      <div class="card"><div class="card-head"><h2>Reports</h2><button class="btn ghost" id="reports-refresh">↻ Load reports</button></div>
+        <div class="grid-3" id="reports-grid"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-servers">
+      <div class="card"><div class="card-head"><h2>Server processes</h2>
+        <div class="btn-row"><button class="btn" data-server="start">Start</button><button class="btn ghost" data-server="stop">Stop</button><button class="btn ghost" data-server="restart">Restart</button></div>
+      </div>
+        <div class="table-wrap"><table id="servers-table"></table></div>
+        <pre class="console" id="server-output">Output will appear here.</pre>
+      </div>
+      <div class="card"><div class="card-head"><h2>Logs</h2><div class="btn-row"><select id="log-select"></select><button class="btn ghost" id="log-refresh">↻ Tail</button></div></div>
+        <pre class="console tall" id="log-output">Select a log.</pre>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,434 @@
+/* Security Event MCP control panel — vanilla JS, no external dependencies. */
+const $ = (s) => document.querySelector(s);
+const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
+let CONFIG = null;
+let STATUS = null;
+
+const TITLES = {
+  dashboard: ['Dashboard', 'Live state of the MCP security event generators'],
+  settings: ['Settings', 'Every configured setting in config/settings.json'],
+  connectors: ['Connectors', 'Formats, endpoints, tools, schemas and scenarios'],
+  generate: ['Generate', 'Create labelled security events through MCP tools'],
+  poll: ['Poll', 'Poll queues over stdio, SSE or streamable-http'],
+  events: ['Events', 'Browse the generated dataset and native documents'],
+  tests: ['Tests & Reports', 'Run the verification suite and inspect reports'],
+  servers: ['Servers & Logs', 'Manage connector processes and inspect their logs'],
+};
+
+function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+const json = (v) => JSON.stringify(v, null, 2);
+const badge = (v) => `<span class="badge ${v === 'true_positive' ? 'genuine' : 'false'}">${v === 'true_positive' ? 'genuine' : 'false positive'}</span>`;
+
+async function api(path, options = {}) {
+  const res = await fetch(path, options);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.detail || `${res.status} ${res.statusText}`);
+  return body;
+}
+function post(path, body) {
+  return api(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
+}
+function toast(message, isError = false) {
+  const el = $('#toast');
+  el.textContent = message;
+  el.className = `toast show${isError ? ' error' : ''}`;
+  clearTimeout(el.timer);
+  el.timer = setTimeout(() => { el.className = 'toast'; }, 3600);
+}
+function busy(button, flag) {
+  if (button) button.disabled = flag;
+}
+function getPath(obj, path) {
+  return path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
+}
+function setPath(obj, path, value) {
+  const keys = path.split('.');
+  let cur = obj;
+  for (const key of keys.slice(0, -1)) cur = cur[key];
+  cur[keys.at(-1)] = value;
+}
+const settings = () => CONFIG.settings;
+
+/* ---------- navigation ---------- */
+$$('.nav-item').forEach((btn) => btn.addEventListener('click', () => {
+  $$('.nav-item').forEach((b) => b.classList.remove('active'));
+  $$('.view').forEach((v) => v.classList.remove('active'));
+  btn.classList.add('active');
+  $(`#view-${btn.dataset.view}`).classList.add('active');
+  const [title, subtitle] = TITLES[btn.dataset.view];
+  $('#view-title').textContent = title;
+  $('#view-subtitle').textContent = subtitle;
+}));
+$('#refresh-btn').addEventListener('click', () => refreshAll(true));
+
+/* ---------- config-driven settings form ---------- */
+function settingsGroups(s) {
+  const text = (path) => ({path, type: 'text'});
+  const num = (path) => ({path, type: 'number'});
+  const csv = (path) => ({path, type: 'csv'});
+  const groups = [{
+    title: 'General', hint: 'Project identity, paths, binding and MCP surface',
+    fields: [text('project'), text('version'), text('github_repo'), text('host'),
+      text('data_dir'), text('results_dir'), text('pids_dir'), num('seed'),
+      text('web.host'), num('web.port'), csv('transports'), csv('tools'), csv('resources')],
+  }];
+  for (const [name, cfg] of Object.entries(s.connectors)) {
+    groups.push({
+      title: `Connector · ${name}`, hint: cfg.format,
+      fields: [
+        {path: `connectors.${name}.enabled`, type: 'bool'},
+        text(`connectors.${name}.name`), text(`connectors.${name}.title`),
+        text(`connectors.${name}.format`), text(`connectors.${name}.index`),
+        {path: `connectors.${name}.transport`, type: 'select', options: s.transports},
+        num(`connectors.${name}.port`), num(`connectors.${name}.sse_port`),
+      ],
+    });
+  }
+  const gen = ['total', 'false_positive', 'true_positive'].map((k) => ({path: `generation.${k}`, type: 'number', derived: k === 'true_positive'}));
+  for (const name of Object.keys(s.connectors)) {
+    gen.push(num(`generation.plan.${name}`), num(`generation.false_positive_per_connector.${name}`));
+  }
+  groups.push({title: 'Generation', hint: 'Exact dataset split; true_positive is derived', fields: gen});
+  const poll = [num('polling.default_limit')];
+  for (const name of Object.keys(s.connectors)) {
+    poll.push(num(`polling.page_sizes.${name}`),
+      {path: `polling.transports.${name}`, type: 'select', options: s.transports});
+  }
+  groups.push({title: 'Polling', hint: 'Transport and page size used by the final test', fields: poll});
+  return groups;
+}
+
+function renderSettingsForm() {
+  const s = settings();
+  $('#settings-form').innerHTML = settingsGroups(s).map((group) => `
+    <div class="settings-group">
+      <h3>${esc(group.title)}</h3><p class="hint">${esc(group.hint)}</p>
+      ${group.fields.map((f) => {
+        const value = getPath(s, f.path);
+        const common = `data-path="${esc(f.path)}" data-type="${f.type}" ${f.derived ? 'disabled' : ''}`;
+        let input;
+        if (f.type === 'bool') input = `<input type="checkbox" ${common} ${value ? 'checked' : ''}>`;
+        else if (f.type === 'select') input = `<select ${common}>${f.options.map((o) => `<option ${o === value ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+        else if (f.type === 'number') input = `<input type="number" ${common} value="${esc(value)}">`;
+        else input = `<input type="text" ${common} value="${esc(f.type === 'csv' ? value.join(', ') : value)}">`;
+        return `<div class="field"><label>${esc(f.path)}</label>${input}</div>`;
+      }).join('')}
+    </div>`).join('');
+}
+
+function collectSettings() {
+  const next = JSON.parse(JSON.stringify(settings()));
+  $$('#settings-form [data-path]').forEach((el) => {
+    if (el.disabled) return;
+    const type = el.dataset.type;
+    let value;
+    if (type === 'bool') value = el.checked;
+    else if (type === 'number') value = Number(el.value);
+    else if (type === 'csv') value = el.value.split(',').map((x) => x.trim()).filter(Boolean);
+    else value = el.value;
+    setPath(next, el.dataset.path, value);
+  });
+  return next;
+}
+
+$('#save-settings').addEventListener('click', async (e) => {
+  busy(e.target, true);
+  try {
+    CONFIG = await api('/api/config', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(collectSettings())});
+    await refreshAll();
+    toast('Settings saved. Restart servers if ports or transports changed.');
+  } catch (err) { toast(err.message, true); }
+  busy(e.target, false);
+});
+$('#defaults-btn').addEventListener('click', async () => {
+  try { CONFIG = await post('/api/config/reset'); await refreshAll(); toast('Default settings restored.'); }
+  catch (err) { toast(err.message, true); }
+});
+$('#raw-toggle').addEventListener('click', () => {
+  const card = $('#raw-card');
+  card.classList.toggle('hidden');
+  if (!card.classList.contains('hidden')) $('#raw-json').value = json(settings());
+  $('#raw-toggle').textContent = card.classList.contains('hidden') ? 'View raw JSON' : 'Hide raw JSON';
+});
+$('#save-raw').addEventListener('click', async () => {
+  try {
+    CONFIG = await api('/api/config', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: $('#raw-json').value});
+    await refreshAll();
+    $('#raw-json').value = json(settings());
+    toast('Raw JSON saved.');
+  } catch (err) { toast(err.message, true); }
+});
+
+/* ---------- dashboard ---------- */
+function renderDashboard() {
+  const s = settings();
+  const derived = CONFIG.derived;
+  const connectors = STATUS.connectors;
+  const online = connectors.filter((c) => c.online).length;
+  const totals = STATUS.totals;
+  $('#kpis').innerHTML = [
+    ['Connectors online', `${online}/${connectors.length}`, derived.transports.length + ' MCP transports', 'accent'],
+    ['Events in queues', totals.total, `configured dataset: ${s.generation.total}`, ''],
+    ['Genuine', totals.by_verdict.true_positive || 0, 'true positive / 2 of 3', 'green'],
+    ['False positive', totals.by_verdict.false_positive || 0, 'benign / 1 of 3', 'amber'],
+  ].map(([label, value, sub, cls]) => `<div class="kpi ${cls}"><div class="label">${label}</div><div class="value">${esc(value)}</div><div class="sub">${esc(sub)}</div></div>`).join('');
+
+  const fp = totals.by_verdict.false_positive || 0;
+  const tp = totals.by_verdict.true_positive || 0;
+  const total = Math.max(1, fp + tp);
+  $('#split-bar').innerHTML = `<div class="genuine" style="width:${tp / total * 100}%"></div><div class="false" style="width:${fp / total * 100}%"></div>`;
+  $('#split-label').textContent = `${fp} FP / ${tp} genuine`;
+  $('#split-note').textContent = `Configured target: ${s.generation.false_positive} false positive (1/3) and ${s.generation.true_positive} genuine (2/3) out of ${s.generation.total}.`;
+
+  const summary = {
+    host: s.host, web: `${s.web.host}:${s.web.port}`, seed: s.seed,
+    data_dir: s.data_dir, results_dir: s.results_dir, pids_dir: s.pids_dir,
+    'generation.total': s.generation.total,
+    'generation.false_positive': s.generation.false_positive,
+    'generation.true_positive': s.generation.true_positive,
+    'polling.default_limit': s.polling.default_limit,
+    transports: s.transports.join(', '), tools: `${s.tools.length} tools`,
+    resources: s.resources.join(', '), version: derived.version,
+    config_path: derived.config_path, github_repo: s.github_repo,
+  };
+  $('#config-summary').innerHTML = Object.entries(summary).map(([k, v]) => `<div class="k">${esc(k)}</div><div class="v">${esc(v)}</div>`).join('');
+  $('#config-path-tag').textContent = Object.keys(summary).length + ' settings';
+
+  $('#status-table').innerHTML = `<thead><tr><th>Connector</th><th>Schema</th><th>Transport</th><th>Port</th><th>Status</th><th>Tools</th><th>Queue</th><th>Split</th></tr></thead><tbody>${
+    connectors.map((c) => `<tr><td><b>${esc(c.name)}</b><div class="muted">${esc(c.server_name)}</div></td>
+      <td class="muted">${esc(c.format)}</td><td class="mono">${esc(c.transport)}</td><td class="mono">${c.port}</td>
+      <td><span class="badge ${c.online ? 'online' : 'offline'}">${c.online ? 'online' : 'offline'}</span></td>
+      <td>${c.tools.length}</td><td>${c.queue.total}</td>
+      <td>${c.queue.by_verdict.true_positive || 0} / ${c.queue.by_verdict.false_positive || 0}</td></tr>`).join('')
+  }</tbody></table>`;
+
+  $('#launch-chips').innerHTML = derived.launch_plan.map((p) => `<div class="chip"><b>${esc(p.name)}</b> : ${p.port}<span>${esc(p.connector)} · ${esc(p.transport)}</span></div>`).join('');
+  const live = $('#live-indicator');
+  live.className = `live ${online ? 'ok' : ''}`;
+  live.innerHTML = `<span class="dot"></span> ${online} / ${connectors.length} connectors online`;
+}
+
+/* ---------- connectors ---------- */
+function renderConnectors() {
+  const s = settings();
+  const d = CONFIG.derived;
+  $('#connector-cards').innerHTML = Object.entries(s.connectors).map(([name, cfg]) => {
+    const schema = d.schemas[name];
+    const rows = [
+      ['enabled', cfg.enabled], ['MCP name', cfg.name], ['format', cfg.format], ['index', cfg.index],
+      ['transport', cfg.transport], ['streamable-http port', cfg.port], ['sse port', cfg.sse_port],
+      ['polling transport', s.polling.transports[name]], ['page size', s.polling.page_sizes[name]],
+      ['generation plan', `${s.generation.plan[name]} (${s.generation.false_positive_per_connector[name]} FP)`],
+      ['queue file', d.queue_files[name]],
+    ];
+    return `<div class="detail-card"><h3>${esc(name)}</h3><div class="sub">${esc(cfg.title)}</div>
+      ${rows.map(([k, v]) => `<div class="row"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}
+      <div class="row"><span>tools</span><b>${esc(s.tools.join(', '))}</b></div>
+      ${Object.entries(d.endpoints[name]).map(([t, url]) => `<div class="row"><span>${esc(t)}</span><b>${esc(url)}</b></div>`).join('')}
+      <div class="field-list">${schema.top_level_fields.map((f) => `<span>${esc(f)}</span>`).join('')}</div>
+    </div>`;
+  }).join('');
+
+  $('#scenario-catalog').innerHTML = Object.entries(d.scenarios).map(([verdict, items]) => `
+    <div class="detail-card"><h3>${verdict === 'true_positive' ? 'Genuine (true positive)' : 'False positive'}</h3>
+      <div class="sub">${items.length} scenarios · ${verdict === 'true_positive' ? 'real malicious activity' : 'benign, alert-like activity'}</div>
+      <div class="scenario-list">${items.map((it) => `<div class="scenario"><b>${esc(it.name)}</b> <span class="muted">${esc(it.technique || '')} · ${esc(it.category)}</span>
+        <p>${esc(it.description)}</p>${it.benign_reason ? `<p style="color:var(--false)">Why benign: ${esc(it.benign_reason)}</p>` : ''}</div>`).join('')}</div>
+    </div>`).join('');
+}
+
+function fillSelect(selector, values, selected) {
+  const el = $(selector);
+  if (!el) return;
+  el.innerHTML = values.map((v) => `<option value="${esc(v)}" ${v === selected ? 'selected' : ''}>${esc(v)}</option>`).join('');
+}
+function fillControls() {
+  const s = settings();
+  const names = Object.keys(s.connectors);
+  fillSelect('#gen-connector', names);
+  fillSelect('#poll-connector', names);
+  fillSelect('#gen-transport', s.transports, s.connectors[names[0]].transport);
+  fillSelect('#poll-transport', s.transports, s.polling.transports[names[0]]);
+  fillSelect('#event-filters [name=connector]', ['', ...names]);
+  $('#gen-seed').value = s.seed;
+  $('#poll-limit').value = s.polling.default_limit;
+  $('#poll-tag').textContent = `${s.transports.length} transports available`;
+  $('#github-link').href = s.github_repo;
+  $('#foot-version').textContent = CONFIG.derived.version;
+  $('#generation-plan').innerHTML = `<div class="kv">${Object.entries({
+    'generation.total': s.generation.total, 'generation.false_positive': s.generation.false_positive,
+    'generation.true_positive': s.generation.true_positive, seed: s.seed,
+    ...Object.fromEntries(names.flatMap((n) => [
+      [`plan.${n}`, `${s.generation.plan[n]} events`],
+      [`false_positive.${n}`, s.generation.false_positive_per_connector[n]],
+    ])),
+  }).map(([k, v]) => `<div class="k">${esc(k)}</div><div class="v">${esc(v)}</div>`).join('')}</div>`;
+}
+$('#gen-connector').addEventListener('change', (e) => {
+  fillSelect('#gen-transport', settings().transports, settings().connectors[e.target.value].transport);
+});
+$('#poll-connector').addEventListener('change', (e) => {
+  fillSelect('#poll-transport', settings().transports, settings().polling.transports[e.target.value]);
+});
+
+/* ---------- generate ---------- */
+function formObject(form) {
+  const data = {};
+  new FormData(form).forEach((value, key) => { data[key] = value; });
+  $$('input[type=checkbox]', form).forEach((el) => { data[el.name] = el.checked; });
+  return data;
+}
+$('#generate-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const body = formObject(e.target);
+  try {
+    const result = await post('/api/generate', body);
+    $('#generate-result').textContent = json(result.stats || result);
+    await refreshStatus();
+    toast(`Generated ${result.generated} events on ${result.connector}.`);
+  } catch (err) { $('#generate-result').textContent = err.message; toast(err.message, true); }
+});
+$('#gen-one').addEventListener('click', async () => {
+  try {
+    const body = formObject($('#generate-form'));
+    const result = await post('/api/event', {connector: body.connector, transport: body.transport, seed: Number(body.seed)});
+    $('#generate-result').textContent = json(result);
+    await refreshStatus();
+    toast(`Generated ${result.verdict} event.`);
+  } catch (err) { toast(err.message, true); }
+});
+$('#gen-reset').addEventListener('click', async () => {
+  try {
+    const body = formObject($('#generate-form'));
+    const result = await post('/api/reset', {connector: body.connector, transport: body.transport});
+    $('#generate-result').textContent = json(result);
+    await refreshStatus();
+    toast('Queue cleared.');
+  } catch (err) { toast(err.message, true); }
+});
+$('#run-dataset').addEventListener('click', () => runTest('generate100', '#dataset-output'));
+
+/* ---------- polling and events ---------- */
+function eventTable(target, rows, emptyMessage) {
+  if (!rows.length) { $(target).innerHTML = `<tbody><tr><td class="muted">${esc(emptyMessage)}</td></tr></tbody>`; return; }
+  $(target).innerHTML = `<thead><tr><th>ID</th><th>Connector</th><th>Verdict</th><th>Scenario</th><th>Generated at</th></tr></thead><tbody>${
+    rows.map((r, i) => `<tr class="clickable" data-index="${i}"><td class="mono">${r.id}</td><td>${esc(r.connector)}</td>
+      <td>${badge(r.verdict)}</td><td class="mono">${esc(r.scenario)}</td><td class="muted">${esc(r.generated_at)}</td></tr>`).join('')
+  }</tbody></table>`;
+}
+function wireDetail(target, detail, rows) {
+  $$(target + ' tbody tr.clickable').forEach((tr) => tr.addEventListener('click', () => {
+    const ev = rows[Number(tr.dataset.index)];
+    $$(target + ' tbody tr').forEach((x) => x.style.background = '');
+    tr.style.background = 'var(--card-2)';
+    $(detail).textContent = `${json({...ev, event: undefined})}\n\n--- native ${ev.connector} document ---\n${json(ev.event)}`;
+  }));
+}
+$('#poll-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const body = formObject(e.target);
+  try {
+    const result = await post('/api/poll', body);
+    $('#poll-summary').textContent = `${result.count} events via ${result.transport} (${result.mode}), next_since_id=${result.next_since_id ?? '–'}, remaining=${result.remaining ?? '–'}`;
+    eventTable('#poll-table', result.events, 'No events matched this poll.');
+    wireDetail('#poll-table', '#poll-detail', result.events);
+    toast(`Polled ${result.count} events.`);
+  } catch (err) { $('#poll-summary').textContent = err.message; toast(err.message, true); }
+});
+$('#event-filters').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const body = formObject(e.target);
+  try {
+    const q = new URLSearchParams(body).toString();
+    const result = await api(`/api/events?${q}`);
+    $('#events-summary').textContent = `${result.total} matching events · ${result.by_verdict.true_positive || 0} genuine · ${result.by_verdict.false_positive || 0} false positive · showing ${result.items.length}`;
+    eventTable('#events-table', result.items, 'No events found.');
+    wireDetail('#events-table', '#events-detail', result.items);
+  } catch (err) { toast(err.message, true); }
+});
+
+/* ---------- tests, reports, servers, logs ---------- */
+async function runTest(name, outputSelector) {
+  const outputs = [outputSelector, '#test-console', '#quick-output'].filter((s, i, a) => s && a.indexOf(s) === i);
+  outputs.forEach((s) => { if ($(s)) $(s).textContent = `Running ${name}...`; });
+  try {
+    const result = await post(`/api/test/${name}`);
+    const text = `${result.command}\n\n${result.output}\n[exit ${result.exit_code}]`;
+    outputs.forEach((s) => { if ($(s)) $(s).textContent = text; });
+    toast(`${name}: ${result.exit_code === 0 ? 'passed' : 'failed'}`);
+    await refreshStatus();
+    await loadReports();
+  } catch (err) {
+    outputs.forEach((s) => { if ($(s)) $(s).textContent = err.message; });
+    toast(err.message, true);
+  }
+}
+$$('[data-test]').forEach((btn) => btn.addEventListener('click', () => runTest(btn.dataset.test)));
+
+async function loadReports() {
+  try {
+    const data = await api('/api/reports');
+    const entries = Object.entries(data.reports);
+    $('#reports-grid').innerHTML = entries.length ? entries.map(([name, body]) =>
+      `<div class="detail-card report-card"><h3>${esc(name)}</h3><div class="sub">${esc(data.folder)}</div><pre>${esc(json(body))}</pre></div>`).join('')
+      : '<p class="muted">No reports yet. Run a test first.</p>';
+  } catch (err) { toast(err.message, true); }
+}
+$('#reports-refresh').addEventListener('click', loadReports);
+
+function renderServers() {
+  $('#servers-table').innerHTML = `<thead><tr><th>Process</th><th>Connector</th><th>Transport</th><th>Port</th><th>PID</th><th>State</th><th>Log</th></tr></thead><tbody>${
+    STATUS.servers.map((s) => `<tr><td class="mono">${esc(s.name)}</td><td>${esc(s.connector)}</td><td class="mono">${esc(s.transport)}</td>
+      <td class="mono">${s.port}</td><td class="mono">${s.pid ?? '–'}</td>
+      <td><span class="badge ${s.alive ? 'online' : 'offline'}">${s.alive ? 'running' : 'stopped'}</span></td>
+      <td class="muted">${esc(s.log)}</td></tr>`).join('')
+  }</tbody></table>`;
+  const names = [...STATUS.servers.map((s) => s.name), 'web'];
+  const current = $('#log-select').value;
+  fillSelect('#log-select', names, names.includes(current) ? current : names[0]);
+}
+$$('[data-server]').forEach((btn) => btn.addEventListener('click', async () => {
+  busy(btn, true);
+  $('#server-output').textContent = `Running ${btn.dataset.server}...`;
+  try {
+    const result = await post(`/api/servers/${btn.dataset.server}`);
+    $('#server-output').textContent = result.output + `\n[exit ${result.exit_code}]`;
+    toast(`Servers ${btn.dataset.server} completed.`);
+    await refreshStatus();
+  } catch (err) { $('#server-output').textContent = err.message; toast(err.message, true); }
+  busy(btn, false);
+}));
+async function tailLog() {
+  const name = $('#log-select').value;
+  if (!name) return;
+  try {
+    const data = await api(`/api/logs?name=${encodeURIComponent(name)}&lines=80`);
+    $('#log-output').textContent = data.lines.join('\n') || '(empty log)';
+  } catch (err) { $('#log-output').textContent = err.message; }
+}
+$('#log-refresh').addEventListener('click', tailLog);
+$('#log-select').addEventListener('change', tailLog);
+
+/* ---------- boot ---------- */
+async function refreshStatus() {
+  STATUS = await api('/api/status');
+  renderDashboard();
+  renderServers();
+}
+async function refreshAll(showToast = false) {
+  try {
+    CONFIG = await api('/api/config');
+    renderSettingsForm();
+    fillControls();
+    renderConnectors();
+    await refreshStatus();
+    await loadReports();
+    if (showToast) toast('Refreshed.');
+  } catch (err) {
+    $('#live-indicator').textContent = 'backend unreachable';
+    toast(err.message, true);
+  }
+}
+refreshAll().then(() => { $('#event-filters').dispatchEvent(new Event('submit')); tailLog(); });

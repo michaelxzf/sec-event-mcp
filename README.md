@@ -27,12 +27,50 @@ Every record is an envelope with `id`, `connector`, `uid`, `verdict`,
 `ground_truth`, `scenario`, `generated_at` and the platform-native `event` document,
 so a detection pipeline can be scored against the ground truth.
 
+## Configuration
+
+`config/settings.json` is the single source of truth; `config/settings.default.json`
+is the shipped snapshot used by "Restore defaults". It covers project identity,
+binding host, data/results/pid directories, seed, web host/port, MCP transports,
+tools and resources, per-connector name/title/format/index/transport/ports/enabled,
+the exact generation plan and the polling transports/page sizes. `sec_event_mcp/config.py`
+validates and saves it; `core.py`, `client.py`, the launch scripts and the test
+scripts all read from it. Port, transport and `enabled` changes need a server restart.
+
 ## Install and run
 
 ```bash
 pip install -r requirements.txt
-./scripts/start_servers.sh      # loopback only; logs and pids in .pids/
+./scripts/start_servers.sh      # connectors, loopback only; logs and pids in .pids/
+./scripts/start_web.sh          # control panel on http://127.0.0.1:8088
 ./scripts/stop_servers.sh
+```
+
+## Web control panel
+
+`sec_event_mcp/web.py` (FastAPI) serves `web/` and a JSON API. Every screen is driven
+by the config and live MCP health:
+
+| View | What it shows / does |
+| --- | --- |
+| Dashboard | live connector status, KPIs, dataset split, config summary, launch plan, quick test buttons |
+| Settings | **every configured key**, editable by group or as raw JSON; save / restore defaults |
+| Connectors | per-connector config, all three endpoint URLs, tool list, native schema fields, scenario catalog |
+| Generate | `generate_batch`, `generate_event`, `reset` with count / FP count / seed / transport controls |
+| Poll | `poll_events` over stdio, SSE or streamable-http, cursor/filter/drain controls, native-document viewer |
+| Events | dataset browser with verdict/connector filters and full event detail |
+| Tests & Reports | run the three scripts and inspect their JSON reports |
+| Servers & Logs | start / stop / restart the config-driven launch plan and tail process logs |
+
+API: `GET/PUT /api/config`, `POST /api/config/reset`, `GET /api/status`,
+`POST /api/generate`, `POST /api/event`, `POST /api/reset`, `POST /api/poll`,
+`GET /api/events`, `GET /api/reports`, `POST /api/test/{smoke,generate100,final}`,
+`POST /api/servers/{start,stop,restart}`, `GET /api/logs`.
+
+The panel also binds to `127.0.0.1`. From a laptop:
+
+```bash
+ssh -L 8088:127.0.0.1:8088 user@host   # then open http://127.0.0.1:8088
 ```
 
 To register the connectors in an MCP client, use `mcp.example.json` (merge its

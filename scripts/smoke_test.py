@@ -15,22 +15,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from mcp.types import TextResourceContents  # noqa: E402
 
 from sec_event_mcp.client import call, connect  # noqa: E402
-from sec_event_mcp.core import CONNECTORS, FALSE_POSITIVE, TRUE_POSITIVE  # noqa: E402
+from sec_event_mcp.config import load_settings, resolve  # noqa: E402
+from sec_event_mcp.core import FALSE_POSITIVE, TRUE_POSITIVE  # noqa: E402
 
-EXPECTED_TOOLS = {"health", "describe_schema", "generate_event", "generate_batch",
-                  "poll_events", "stats", "reset"}
+SETTINGS = load_settings()
+ACTIVE = [name for name, cfg in SETTINGS["connectors"].items() if cfg["enabled"]]
+EXPECTED_TOOLS = set(SETTINGS["tools"])
 MARKERS = {
     "elastic": {"@timestamp", "ecs.version", "event.kind", "rule.name"},
     "splunk": {"time", "sourcetype", "index", "event"},
     "wazuh": {"timestamp", "rule", "agent", "location", "full_log"},
 }
-REPORT = Path(__file__).resolve().parent.parent / "results" / "smoke_test_report.json"
+REPORT = resolve(SETTINGS["results_dir"]) / "smoke_test_report.json"
 
 
 async def main() -> None:
     results: dict[str, object] = {}
     schemas: dict[str, set[str]] = {}
-    for connector in CONNECTORS:
+    for connector in ACTIVE:
         async with connect(connector, "streamable-http") as session:
             tools = {t.name for t in (await session.list_tools()).tools}
             assert EXPECTED_TOOLS <= tools, f"{connector}: missing tools {EXPECTED_TOOLS - tools}"
@@ -74,11 +76,9 @@ async def main() -> None:
             print(f"[PASS] {connector}: {len(tools)} tools, {len(fields)} native fields, "
                   f"generate/poll/resource/stats OK")
 
-    assert all(a != b for a, b in [
-        (schemas["elastic"], schemas["splunk"]),
-        (schemas["elastic"], schemas["wazuh"]),
-        (schemas["splunk"], schemas["wazuh"])]), "connectors must expose different schemas"
-    print("[PASS] all three connectors expose distinct platform-native schemas")
+    assert len({frozenset(fields) for fields in schemas.values()}) == len(schemas), \
+        "connectors must expose different schemas"
+    print(f"[PASS] all {len(schemas)} connectors expose distinct platform-native schemas")
 
     REPORT.parent.mkdir(parents=True, exist_ok=True)
     REPORT.write_text(json.dumps(results, indent=2) + "\n")

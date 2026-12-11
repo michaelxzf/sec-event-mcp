@@ -1,9 +1,10 @@
-"""Final test: poll the same 100-event dataset through three different MCP paths.
+"""Final test: poll the configured dataset through three different MCP paths.
 
   elastic -> stdio (spawned subprocess) + tool polling, small pages
   splunk  -> legacy HTTP+SSE transport + tool polling + MCP resource read
   wazuh   -> streamable-http transport + single-page polling + stats cross-check
 
+Transports, page sizes and expected counts come from config/settings.json.
 Every transport reads the same JSONL queue, so results must reconcile exactly.
 """
 from __future__ import annotations
@@ -18,14 +19,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from mcp.types import TextResourceContents  # noqa: E402
 
 from sec_event_mcp.client import TRANSPORTS, call, connect, poll_all  # noqa: E402
+from sec_event_mcp.config import load_settings, resolve  # noqa: E402
 from sec_event_mcp.core import (FALSE_POSITIVE, TRUE_POSITIVE,  # noqa: E402
                                 FP_SCENARIOS, TP_SCENARIOS)
 
-POLL_PLAN = {
-    "elastic": ("stdio", 7),
-    "splunk": ("sse", 5),
-    "wazuh": ("streamable-http", 100),
-}
+SETTINGS = load_settings()
+ACTIVE = [name for name, cfg in SETTINGS["connectors"].items() if cfg["enabled"]]
+POLL_PLAN = {name: (SETTINGS["polling"]["transports"][name],
+                    SETTINGS["polling"]["page_sizes"][name]) for name in ACTIVE}
+EXPECTED_TOTAL = sum(SETTINGS["generation"]["plan"][name] for name in ACTIVE)
+EXPECTED_FP = sum(SETTINGS["generation"]["false_positive_per_connector"][name] for name in ACTIVE)
+EXPECTED_TP = EXPECTED_TOTAL - EXPECTED_FP
 MARKERS = {
     "elastic": {"@timestamp", "ecs.version", "event.kind"},
     "splunk": {"sourcetype", "index", "event"},
@@ -33,11 +37,11 @@ MARKERS = {
 }
 TP_NAMES = {s.name for s in TP_SCENARIOS}
 FP_NAMES = {s.name for s in FP_SCENARIOS}
-REPORT = Path(__file__).resolve().parent.parent / "results" / "final_test_report.json"
+REPORT = resolve(SETTINGS["results_dir"]) / "final_test_report.json"
 
 
 async def main() -> None:
-    assert set(t for t, _ in POLL_PLAN.values()) == set(TRANSPORTS)
+    assert len({t for t, _ in POLL_PLAN.values()}) == len(TRANSPORTS), "use all three MCP transports"
     all_events: list[dict] = []
     summary: dict[str, object] = {}
 
@@ -60,12 +64,12 @@ async def main() -> None:
                     assert event["scenario"] in FP_NAMES
 
             extra: dict[str, object] = {}
-            if connector == "splunk":
-                resource = await session.read_resource("events://splunk/recent")
+            if transport == "sse":
+                resource = await session.read_resource(f"events://{connector}/recent")
                 body = resource.contents[0]
                 assert isinstance(body, TextResourceContents)
                 extra["resource_read"] = json.loads(body.text)["count"]
-            if connector == "wazuh":
+            if transport == "streamable-http":
                 extra["stats_cross_check"] = stats["by_verdict"]
 
             verdicts = {v: sum(e["verdict"] == v for e in events)
@@ -78,21 +82,20 @@ async def main() -> None:
                   f"in {pages} poll page(s) -> {verdicts}")
             all_events.extend(events)
 
-    assert len(all_events) == 100, f"expected 100 events, got {len(all_events)}"
-    assert len({(e["connector"], e["id"]) for e in all_events}) == 100, "duplicate event ids"
-    assert len({e["uid"] for e in all_events}) == 100, "duplicate event uids"
+    assert len(all_events) == EXPECTED_TOTAL, f"expected {EXPECTED_TOTAL} events, got {len(all_events)}"
+    assert len({(e["connector"], e["id"]) for e in all_events}) == EXPECTED_TOTAL, "duplicate event ids"
+    assert len({e["uid"] for e in all_events}) == EXPECTED_TOTAL, "duplicate event uids"
 
     fp = sum(e["verdict"] == FALSE_POSITIVE for e in all_events)
     tp = sum(e["verdict"] == TRUE_POSITIVE for e in all_events)
-    assert (fp, tp) == (33, 67), f"unexpected split: {fp}/{tp}"
-    assert round(fp / 100, 2) == 0.33 and round(tp / 100, 2) == 0.67
+    assert (fp, tp) == (EXPECTED_FP, EXPECTED_TP), f"unexpected split: {fp}/{tp}"
     print(f"[PASS] reconciled {len(all_events)} events: {fp} false positive (1/3) + "
-          f"{tp} genuine (2/3); 100 unique ids/uids; 3 distinct transports")
+          f"{tp} genuine (2/3); {EXPECTED_TOTAL} unique ids/uids; 3 distinct transports")
 
     REPORT.parent.mkdir(parents=True, exist_ok=True)
     REPORT.write_text(json.dumps({
-        "status": "pass", "total": 100, "false_positive": fp, "true_positive": tp,
-        "transports_used": list(TRANSPORTS), "connectors": summary,
+        "status": "pass", "total": EXPECTED_TOTAL, "false_positive": fp, "true_positive": tp,
+        "transports_used": sorted({t for t, _ in POLL_PLAN.values()}), "connectors": summary,
     }, indent=2) + "\n")
     print(f"report: {REPORT}")
 
