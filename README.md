@@ -58,13 +58,15 @@ by the config and live MCP health:
 | Connectors | per-connector config, all three endpoint URLs, tool list, native schema fields, scenario catalog |
 | Generate | `generate_batch`, `generate_event`, `reset` with count / FP count / seed / transport controls |
 | Poll | `poll_events` over stdio, SSE or streamable-http, cursor/filter/drain controls, native-document viewer |
+| Poll Flow | live MCP protocol demo: phase diagram, 24-step timeline with request/response detail, cursor chains and reconciliation |
 | Events | dataset browser with verdict/connector filters and full event detail |
 | Tests & Reports | run the three scripts and inspect their JSON reports |
 | Servers & Logs | start / stop / restart the config-driven launch plan and tail process logs |
 
 API: `GET/PUT /api/config`, `POST /api/config/reset`, `GET /api/status`,
 `POST /api/generate`, `POST /api/event`, `POST /api/reset`, `POST /api/poll`,
-`GET /api/events`, `GET /api/reports`, `POST /api/test/{smoke,generate100,final}`,
+`POST /api/poll/demo`, `GET /api/events`, `GET /api/reports`,
+`POST /api/test/{smoke,generate100,final,polldemo}`,
 `POST /api/servers/{start,stop,restart}`, `GET /api/logs`.
 
 The panel also binds to `127.0.0.1`. From a laptop:
@@ -110,6 +112,31 @@ integer approximation of 1/3 and 2/3 of 100). Generation is seeded and determini
 `wazuh` is reached over **streamable-http** in one page and cross-checked with
 `stats()`. It then reconciles all 100 events, verifies unique ids/uids, native
 schema fields and the 33/67 split.
+
+## MCP poll flow demo
+
+```bash
+python3 scripts/poll_demo.py   # or: Poll Flow → "Run live MCP poll demo" in the UI
+```
+
+`sec_event_mcp/poll_demo.py` records the real MCP conversation (24 steps by default)
+while polling the 100-event dataset:
+
+```
+MCP client -> initialize -> tools/list -> poll_events(cursor loop)
+           -> resources/read -> stats -> reconcile
+```
+
+* `elastic` over **stdio**: 5 `poll_events` pages with `limit=7` (34 events)
+* `splunk` over **SSE**: 7 pages with `limit=5` (33 events), plus a
+  `resources/read` of `events://splunk/recent`
+* `wazuh` over **streamable-http**: 1 page with `limit=100` (33 events)
+* `stats` cross-check per connector, then reconciliation into 100 unique events
+  with 33 false positive + 67 genuine
+
+Each step stores its request, compact response, note and duration. The demo is
+read-only and writes `results/poll_demo_report.json`; the UI shows the phase
+diagram, clickable timeline, step detail and per-connector cursor chains.
 
 ## Notes
 

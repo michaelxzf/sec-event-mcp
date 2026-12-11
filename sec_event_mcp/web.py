@@ -20,6 +20,7 @@ from .config import (CONFIG_PATH, ROOT, endpoints, launch_plan, load_settings,
                      resolve, save_settings, validate)
 from .core import (FALSE_POSITIVE, TRUE_POSITIVE, EventStore, FP_SCENARIOS,
                    TP_SCENARIOS, build_event, store_path)
+from .poll_demo import run_demo
 
 app = FastAPI(title="Security Event MCP Control Panel", version=__version__)
 WEB_DIR = ROOT / "web"
@@ -29,6 +30,7 @@ SCRIPTS = {
     "smoke": "scripts/smoke_test.py",
     "generate100": "scripts/generate_100.py",
     "final": "scripts/final_poll_test.py",
+    "polldemo": "scripts/poll_demo.py",
 }
 SERVER_ACTIONS = {"start": "scripts/start_servers.sh", "stop": "scripts/stop_servers.sh"}
 
@@ -231,6 +233,18 @@ async def poll(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
                         **(await call(session, "poll_events", args))}
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"MCP poll {connector}/{transport}: {exc}") from exc
+
+
+@app.post("/api/poll/demo")
+async def poll_flow_demo() -> dict[str, Any]:
+    """Trace a full MCP polling conversation and return step-by-step flow data."""
+    try:
+        async with asyncio.timeout(120):
+            return await run_demo()
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(status_code=504, detail="poll demo timed out") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"poll demo failed: {exc}") from exc
 
 
 @app.get("/api/events")

@@ -19,6 +19,7 @@
       <button class="nav-item" data-view="connectors"><i>◈</i> Connectors</button>
       <button class="nav-item" data-view="generate"><i>＋</i> Generate</button>
       <button class="nav-item" data-view="poll"><i>⇄</i> Poll</button>
+      <button class="nav-item" data-view="flow"><i>◎</i> Poll Flow</button>
       <button class="nav-item" data-view="events"><i>☰</i> Events</button>
       <button class="nav-item" data-view="tests"><i>✓</i> Tests &amp; Reports</button>
       <button class="nav-item" data-view="servers"><i>▤</i> Servers &amp; Logs</button>
@@ -144,6 +145,25 @@
         <div class="card"><div class="card-head"><h2>Events</h2></div><div class="table-wrap"><table id="poll-table"></table></div></div>
         <div class="card"><div class="card-head"><h2>Native document</h2><span class="muted">click an event</span></div><pre class="console tall" id="poll-detail">Select an event to inspect its platform-native payload.</pre></div>
       </div>
+    </section>
+
+    <section class="view" id="view-flow">
+      <div class="card">
+        <div class="card-head"><h2>Live MCP poll flow</h2>
+          <div class="btn-row"><button class="btn" id="run-demo">▶ Run live MCP poll demo</button><button class="btn ghost" data-test="polldemo">Run as CLI script</button></div>
+        </div>
+        <p class="muted">Traces the real MCP protocol conversation: session handshake, tool discovery, cursor-based <code>poll_events</code> pages, an MCP resource read, <code>stats</code> cross-check and ground-truth reconciliation across stdio, SSE and streamable-http. Read-only — no events are created or removed.</p>
+        <div class="flow-diagram" id="flow-diagram"></div>
+        <div id="flow-summary" class="muted">Run the demo to see the flow.</div>
+      </div>
+      <div class="grid-2">
+        <div class="card"><div class="card-head"><h2>Protocol timeline</h2><span class="tag" id="flow-steps-tag">–</span></div>
+          <div class="timeline" id="flow-steps">Click "Run live MCP poll demo" to record the MCP conversation.</div></div>
+        <div class="card"><div class="card-head"><h2>Step detail</h2><span class="muted">request / response / note</span></div>
+          <pre class="console tall" id="flow-detail">Select a step to inspect its JSON-RPC-level request and response.</pre></div>
+      </div>
+      <div class="card"><div class="card-head"><h2>Cursor chain</h2><span class="muted">poll_events pagination per connector</span></div>
+        <div id="cursor-chains"></div></div>
     </section>
 
     <section class="view" id="view-events">

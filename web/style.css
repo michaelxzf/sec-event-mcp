@@ -125,6 +125,28 @@ tbody tr.clickable:hover { background: var(--card-2); }
 .scenario { padding: 9px 0; border-bottom: 1px solid rgba(36,52,79,.6); }
 .scenario b { font: 12px var(--mono); }
 .scenario p { margin: 3px 0 0; color: var(--muted); font-size: 11.5px; }
+.flow-diagram { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 18px 0; }
+.flow-node { background: var(--card-2); border: 1px solid var(--border); border-radius: 9px; padding: 9px 12px; text-align: center; min-width: 96px; }
+.flow-node b { display: block; font: 600 11.5px var(--mono); color: var(--accent); }
+.flow-node span { color: var(--muted); font-size: 10.5px; }
+.flow-arrow { color: var(--accent-2); font-size: 17px; }
+.timeline { max-height: 520px; overflow: auto; padding-right: 6px; }
+.flow-step { display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: start; padding: 9px 10px; border: 1px solid var(--border); border-left: 3px solid var(--accent-2); border-radius: 8px; margin-bottom: 8px; background: var(--bg-2); cursor: pointer; }
+.flow-step:hover { background: var(--card-2); }
+.flow-step .num { font: 600 12px var(--mono); color: var(--accent); }
+.flow-step .method { font: 600 12px var(--mono); }
+.flow-step .meta { color: var(--muted); font-size: 11px; margin-top: 3px; }
+.flow-step .detail { color: var(--text); font-size: 11.5px; margin-top: 3px; word-break: break-word; }
+.flow-step .ms { font: 11px var(--mono); color: var(--muted); }
+.flow-step.poll { border-left-color: var(--accent); }
+.flow-step.resource { border-left-color: var(--false); }
+.flow-step.reconcile { border-left-color: var(--genuine); background: rgba(47,211,154,.06); }
+.chain { margin-bottom: 14px; }
+.chain h3 { margin: 0 0 8px; font-size: 13px; }
+.chain-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.chain-node { background: var(--card-2); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font: 11px var(--mono); }
+.chain-node b { color: var(--accent); }
+.chain-arrow { color: var(--accent-2); }
 .report-card pre { background: #0a1220; border: 1px solid var(--border); border-radius: 8px; padding: 10px; font: 11px/1.5 var(--mono); color: #b8d4cf; max-height: 240px; overflow: auto; }
 .toast { position: fixed; top: 22px; right: 26px; background: var(--card-2); border: 1px solid var(--accent); color: var(--text); padding: 12px 18px; border-radius: 10px; font-size: 13px; opacity: 0; pointer-events: none; transform: translateY(-8px); transition: .2s; z-index: 20; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
 .toast.show { opacity: 1; transform: none; }

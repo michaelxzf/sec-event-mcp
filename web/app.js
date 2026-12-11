@@ -10,6 +10,7 @@ const TITLES = {
   connectors: ['Connectors', 'Formats, endpoints, tools, schemas and scenarios'],
   generate: ['Generate', 'Create labelled security events through MCP tools'],
   poll: ['Poll', 'Poll queues over stdio, SSE or streamable-http'],
+  flow: ['Poll Flow', 'Live MCP protocol conversation and cursor-based polling'],
   events: ['Events', 'Browse the generated dataset and native documents'],
   tests: ['Tests & Reports', 'Run the verification suite and inspect reports'],
   servers: ['Servers & Logs', 'Manage connector processes and inspect their logs'],
@@ -347,6 +348,58 @@ $('#event-filters').addEventListener('submit', async (e) => {
     eventTable('#events-table', result.items, 'No events found.');
     wireDetail('#events-table', '#events-detail', result.items);
   } catch (err) { toast(err.message, true); }
+});
+
+/* ---------- live MCP poll flow demo ---------- */
+function stepDetail(step) {
+  const r = step.response;
+  if (step.phase === 'poll_events') return `count=${r.count} next_since_id=${r.next_since_id} remaining=${r.remaining}${r.first_event ? ` · first=${r.first_event.scenario}` : ''}`;
+  if (step.phase === 'initialize') return `protocol=${r.protocolVersion} server=${r.serverInfo.name}`;
+  if (step.phase === 'tools/list') return `${r.count} tools discovered`;
+  if (step.phase === 'resources/read') return `${r.count} events via resource`;
+  if (step.phase === 'stats') return `total=${r.total} ${esc(JSON.stringify(r.by_verdict))}`;
+  return `status=${r.status} · ${r.total} events · ${esc(r.transports_used.join(', '))}`;
+}
+function renderFlow(report) {
+  const counts = report.phases.map((p) => ({phase: p, count: report.steps.filter((s) => s.phase === p).length}));
+  $('#flow-diagram').innerHTML = counts.map((c, i) => `${i ? '<span class="flow-arrow">→</span>' : ''}
+    <div class="flow-node"><b>${esc(c.phase)}</b><span>${c.count} call${c.count === 1 ? '' : 's'}</span></div>`).join('');
+  const t = report.totals;
+  $('#flow-summary').innerHTML = `<b style="color:${t.status === 'pass' ? 'var(--genuine)' : 'var(--danger)'}">${esc(t.status.toUpperCase())}</b> · ${t.total} events · ${t.false_positive} false positive + ${t.true_positive} genuine · ${esc(t.transports_used.join(' / '))} · ${report.steps.length} MCP steps · ${report.duration_ms} ms`;
+  $('#flow-steps-tag').textContent = `${report.steps.length} steps`;
+  const phaseClass = {poll_events: 'poll', 'resources/read': 'resource', reconcile: 'reconcile'};
+  $('#flow-steps').innerHTML = report.steps.map((s) => `<div class="flow-step ${phaseClass[s.phase] || ''}" data-step="${s.index}">
+    <div class="num">${s.index}</div>
+    <div><div class="method">${esc(s.method)} <span class="muted">→ ${esc(s.connector)}/${esc(s.transport)}</span></div>
+      <div class="detail">${stepDetail(s)}</div><div class="meta">${esc(s.note)}</div></div>
+    <div class="ms">${s.duration_ms} ms</div></div>`).join('');
+  $$('.flow-step').forEach((el) => el.addEventListener('click', () => {
+    const s = report.steps[Number(el.dataset.step) - 1];
+    $$('.flow-step').forEach((x) => x.style.borderColor = '');
+    el.style.borderColor = 'var(--accent)';
+    $('#flow-detail').textContent = json({step: s.index, method: s.method, connector: s.connector,
+      transport: s.transport, request: s.request, response: s.response, note: s.note, duration_ms: s.duration_ms});
+  }));
+  $('#cursor-chains').innerHTML = Object.entries(report.connectors).map(([name, c]) => `
+    <div class="chain"><h3>${esc(name)} <span class="muted">· ${esc(c.transport)} · ${c.pages} page(s) · ${c.events} events</span></h3>
+      <div class="chain-row">${c.cursor_chain.map((p, i) => `${i ? '<span class="chain-arrow">→</span>' : ''}
+        <div class="chain-node">since_id=<b>${p.since_id}</b> limit=${p.limit}<br>count=<b>${p.count}</b> next=<b>${p.next_since_id}</b> remaining=${p.remaining}</div>`).join('')}</div>
+    </div>`).join('');
+  $('#flow-detail').textContent = json({status: report.status, totals: report.totals, phases: report.phases});
+}
+$('#run-demo').addEventListener('click', async (e) => {
+  busy(e.target, true);
+  $('#flow-steps').textContent = 'Running live MCP poll demo...';
+  try {
+    const report = await post('/api/poll/demo');
+    renderFlow(report);
+    toast(`MCP poll demo ${report.status}: ${report.steps.length} steps, ${report.totals.total} events.`);
+    await loadReports();
+  } catch (err) {
+    $('#flow-steps').textContent = err.message;
+    toast(err.message, true);
+  }
+  busy(e.target, false);
 });
 
 /* ---------- tests, reports, servers, logs ---------- */

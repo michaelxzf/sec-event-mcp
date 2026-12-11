@@ -20,7 +20,8 @@ TRANSPORTS = CONFIG_TRANSPORTS
 
 
 @asynccontextmanager
-async def connect(connector: str, transport: str, host: str | None = None):
+async def connect(connector: str, transport: str, host: str | None = None,
+                  capture: list | None = None):
     """Yield an initialized ClientSession over the requested MCP transport."""
     settings = load_settings()
     host = host or settings["host"]
@@ -45,7 +46,9 @@ async def connect(connector: str, transport: str, host: str | None = None):
     async with transport_cm as streams:
         read, write = streams[0], streams[1]
         async with ClientSession(read, write) as session:
-            await session.initialize()
+            init = await session.initialize()
+            if capture is not None:
+                capture.append(init)
             yield session
 
 
