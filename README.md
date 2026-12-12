@@ -691,19 +691,20 @@ token in memory and ingests Gmail **message metadata** (headers/labels, no body)
 as `source:gmail` logs; `POST /api/integrations/gmail/notify-test` is a dry run
 that validates the notification wiring without sending mail. If OAuth refresh or
 the API is unavailable from this host, the connector reports
-`token-refresh-unavailable` / `api-unavailable` and the SIEM keeps working. The
-cached refresh token currently returns `invalid_grant` from Google (recorded as
-`oauth_error` in the Integrations view with a re-authorization remediation), so
-live Gmail ingestion stays disabled until the cached Google OAuth connector is
-re-authorized; no credential values are ever logged or printed. To renew it, run
-`python3 scripts/gmail_reauth.py` and open the printed
-`http://127.0.0.1:8791/start` link in a browser signed in to the Google account.
-The helper runs a loopback OAuth redirect server, exchanges the authorization
-code with the cached client credentials, writes the renewed token file back with
-mode 600 and prints only status fields. Then call
-`POST /api/integrations/gmail/sync` again. The cached OAuth client is a
-Testing-mode app with a short-lived refresh token, so renewal may be needed
-periodically.
+`token-refresh-unavailable` / `api-unavailable` and the SIEM keeps working; the
+failed refresh record carries an `oauth_error` such as `invalid_grant` plus a
+re-authorization remediation in the Integrations view. No credential values are
+ever logged or printed. The cached OAuth client is a Testing-mode app with a
+7-day refresh token, so when it expires run `python3 scripts/gmail_reauth.py`
+and open the printed `http://127.0.0.1:8791/start` link in a browser signed in
+to the Google account. The helper runs a loopback OAuth redirect server,
+exchanges the authorization code with the cached client credentials, writes the
+renewed token file back with mode 600 and prints only status fields. Then call
+`POST /api/integrations/gmail/sync` again. On the VM the same two cached files
+live under `/root/.workbuddy/secrets/` and `/root/.config/google-calendar-mcp/`
+as mode-600 VM-only files outside the repository; they are never committed.
+Verified: sync returns `status: connected` and ingests message metadata as
+`source:gmail` logs on both the local and external instances.
 
 **WorkBuddy MCP bridge.** `/mcp` implements JSON-RPC `initialize`, `tools/list`
 and `tools/call`, exposing `siem_search_logs`, `siem_log_analytics`,
