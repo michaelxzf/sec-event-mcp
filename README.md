@@ -361,6 +361,31 @@ Output: `results/logflow_skills_deck.pptx` (generated, gitignored). Requires
 deck comes from `results/logflow*.json` and `.workbuddy/skills/*/SKILL.md`, so
 regenerating the flow regenerates the slides.
 
+### Stage walkthrough events and individual task prompts
+
+`scripts/build_flow_walkthrough.py` curates real events for each of the ten
+stages and emits the catalog of **ten individual WorkBuddy task prompts** (one
+per skill). It does not create automations; the specs are for manual creation.
+
+```bash
+python3 -m sec_event_mcp.logflow --output results/logflow.json
+python3 scripts/build_flow_walkthrough.py
+```
+
+| Output | Contents |
+| --- | --- |
+| `results/flow_walkthrough.json` | 10 stages: input, output, required fields, curated real events, expected metrics |
+| `results/flow_walkthrough_events.jsonl` | deduplicated walkthrough event set (17 events) |
+| `results/workbuddy_task_prompts.json` | 10 task specs: name, skill, cwds, status, recurring rrule, prompt |
+| `results/workbuddy_task_prompts.md` | human-readable catalog with full prompts |
+| `results/workbuddy_task_prompts.html` | browsable catalog |
+
+Tasks are named `flow-01-log-ingest-inventory` … `flow-10-log-flow-diagram`,
+scheduled daily at 10:00–10:45 in 5-minute steps. Every prompt regenerates the
+flow, the walkthrough and its own stage output before reporting, walks the stage
+with concrete `uid` examples, and enforces the `uid` vs `cursor_id` distinction
+plus the no-credentials guard. Generated `results/` files are gitignored.
+
 ## Export / log downloads
 
 The `Export` view (`⤓ Export` in the sidebar, `⤓ Download logs` in the topbar) exists
