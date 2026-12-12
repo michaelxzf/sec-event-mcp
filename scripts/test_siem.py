@@ -61,6 +61,13 @@ def check(name, fn):
 def main():
     print(f"SIEM feature test · {BASE}")
     check("auth rejects anonymous", lambda: call("GET", "/api/overview", expect=401, auth=False))
+    def basic_challenge():
+        _, headers = call("GET", "/api/overview", expect=401, auth=False, raw=True)
+        challenge = headers.get("WWW-Authenticate", "")
+        if not challenge.startswith("Basic "):
+            raise AssertionError(f"missing Basic auth challenge: {headers!r}")
+        return challenge
+    check("401 sends browser Basic auth challenge", basic_challenge)
     check("health public", lambda: call("GET", "/health", auth=False))
     check("static UI", lambda: call("GET", "/", raw=True))
     check("static JS/CSS", lambda: [call("GET", p, raw=True) for p in ("/siem.js", "/siem.css")])

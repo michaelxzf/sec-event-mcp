@@ -60,8 +60,8 @@ class Handler(BaseHTTPRequestHandler):
     def json(self, value, code=200, headers=None):
         self._send(code, json.dumps(value, ensure_ascii=False, default=str), headers=headers)
 
-    def error(self, code, message):
-        self.json({"error": message, "status": code}, code)
+    def error(self, code, message, headers=None):
+        self.json({"error": message, "status": code}, code, headers=headers)
 
     def query(self) -> dict:
         return {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).items()}
@@ -111,7 +111,8 @@ class Handler(BaseHTTPRequestHandler):
         if match and match.group(1) in SESSIONS:
             ok = True
         if not ok:
-            self.error(401, "authentication required")
+            self.error(401, "authentication required",
+                       headers={"WWW-Authenticate": 'Basic realm="SIEM Console", charset="UTF-8"'})
             return False
         self._actor = user
         return True
