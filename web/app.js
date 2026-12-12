@@ -385,8 +385,8 @@ $('#run-dataset').addEventListener('click', () => runTest('generate100', '#datas
 /* ---------- polling and events ---------- */
 function eventTable(target, rows, emptyMessage) {
   if (!rows.length) { $(target).innerHTML = `<tbody><tr><td class="muted">${esc(emptyMessage)}</td></tr></tbody>`; return; }
-  $(target).innerHTML = `<thead><tr><th>Event ID</th><th>Connector</th><th>Verdict</th><th>Scenario</th><th>Generated at</th></tr></thead><tbody>${
-    rows.map((r, i) => `<tr class="clickable" data-index="${i}"><td class="mono">${r.id}</td><td>${esc(r.connector)}</td>
+  $(target).innerHTML = `<thead><tr><th>Event UID</th><th>Connector</th><th>Verdict</th><th>Scenario</th><th>Generated at</th></tr></thead><tbody>${
+    rows.map((r, i) => `<tr class="clickable" data-index="${i}"><td class="mono">${esc(r.uid)}</td><td>${esc(r.connector)}</td>
       <td>${badge(r.verdict)}</td><td class="mono">${esc(r.scenario)}</td><td class="muted">${esc(r.generated_at)}</td></tr>`).join('')
   }</tbody></table>`;
 }
@@ -395,7 +395,9 @@ function wireDetail(target, detail, rows) {
     const ev = rows[Number(tr.dataset.index)];
     $$(target + ' tbody tr').forEach((x) => x.style.background = '');
     tr.style.background = 'var(--card-2)';
-    $(detail).textContent = `${json({...ev, event: undefined})}\n\n--- native ${ev.connector} document ---\n${json(ev.event)}`;
+    const envelope = {...ev, id: undefined, event: undefined};
+    envelope.cursor_id = ev.cursor_id ?? ev.id;
+    $(detail).textContent = `${json(envelope)}\n\n--- native ${ev.connector} document ---\n${json(ev.event)}`;
   }));
 }
 $('#poll-form').addEventListener('submit', async (e) => {

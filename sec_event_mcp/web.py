@@ -54,6 +54,12 @@ def session_token(password: str) -> str:
     return hmac.new(password.encode(), b"sec-event-mcp-session-v1", hashlib.sha256).hexdigest()
 
 
+def public_event(event: dict[str, Any]) -> dict[str, Any]:
+    """Expose uid as the unique event id; the per-connector numeric id is a cursor only."""
+    return {**{k: v for k, v in event.items() if k != "id"},
+            "cursor_id": event.get("id", 0)}
+
+
 @app.middleware("http")
 async def require_auth(request: Request, call_next):
     """Basic auth or session cookie for public exposure; fails closed if unset."""
@@ -311,11 +317,12 @@ async def poll(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
                 if payload.get("drain"):
                     events = await poll_all(session, limit=args["limit"])
                     return {"connector": connector, "transport": transport, "mode": "drain",
-                            "count": len(events), "events": events,
+                            "count": len(events), "events": [public_event(e) for e in events],
                             "next_since_id": events[-1]["id"] if events else args["since_id"],
                             "remaining": 0}
+                result = await call(session, "poll_events", args)
                 return {"connector": connector, "transport": transport, "mode": "page",
-                        **(await call(session, "poll_events", args))}
+                        **result, "events": [public_event(e) for e in result["events"]]}
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"MCP poll {connector}/{transport}: {exc}") from exc
 
@@ -701,7 +708,7 @@ async def events(connector: str | None = None, verdict: str | None = None,
     return {"total": len(items), "offset": offset, "limit": limit, "showing": len(page),
             "by_verdict": {v: sum(e["verdict"] == v for e in items)
                            for v in (TRUE_POSITIVE, FALSE_POSITIVE)},
-            "items": page}
+            "items": [public_event(e) for e in page]}
 
 
 @app.get("/api/reports")

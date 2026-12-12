@@ -75,9 +75,17 @@ API: `GET/PUT /api/config`, `POST /api/config/reset`, `GET /api/status`,
 
 The Events view's **Limit (rows)** (1–200, enforced by `GET /api/events`) is applied
 immediately when the value changes, and the table header shows `N rows · limit M`.
-The first column is the event ID, not a row number. In the Poll view, **Page size**
-is the MCP `poll_events` limit; "Drain all pages" repeats it until the queue is
-exhausted, so drain can legitimately return more rows than the page size.
+In the Poll view, **Page size** is the MCP `poll_events` limit; "Drain all pages"
+repeats it until the queue is exhausted, so drain can legitimately return more rows
+than the page size.
+
+**Event identity:** `uid` (for example `ela-20261211-0004-91e8a87a2263`) is the
+globally unique event ID used by the UI tables, exports, CLS logs and the log-flow
+engine. The numeric `id` assigned by `EventStore.append()` is a *per-connector*
+cursor for `poll_events` / `since_id` — each queue starts at 1, so `(connector, id)`
+is unique but `id` alone is not. Every external surface exposes it as `cursor_id`
+(`/api/events`, `/api/poll`, CLS fields, event detail JSON) so it is never mistaken
+for an event ID.
 
 ## Public / remote access
 

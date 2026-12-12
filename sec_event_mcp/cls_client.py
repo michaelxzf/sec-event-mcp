@@ -65,7 +65,8 @@ INDEX_FIELDS = (("verdict", True), ("scenario", True), ("connector", True),
                 ("src_ip", False), ("user", False), ("message", False),
                 ("event_json", False), ("event_type", True), ("view", True),
                 ("target", True), ("status", True), ("session_id", False),
-                ("duration_ms", True), ("detail", False), ("client_ts", False))
+                ("duration_ms", True), ("detail", False), ("client_ts", False),
+                ("cursor_id", False))
 
 
 def index_rule():
@@ -164,7 +165,7 @@ def flatten(event: dict[str, Any]) -> dict[str, str]:
     doc = event["event"]
     c = event["connector"]
     out: dict[str, str] = {
-        "id": str(event["id"]), "connector": c, "uid": event["uid"],
+        "cursor_id": str(event["id"]), "connector": c, "uid": event["uid"],
         "verdict": event["verdict"], "ground_truth": event["ground_truth"],
         "scenario": event["scenario"], "generated_at": event["generated_at"],
         "event_json": json.dumps(doc, separators=(",", ":"), sort_keys=True),
@@ -200,7 +201,7 @@ def flatten_ui(record: dict[str, Any]) -> dict[str, str]:
     """Flatten a UI interaction record into CLS key-value string fields."""
     out = {
         "event_type": "ui_interaction", "connector": "web-ui",
-        "uid": f"ui-{record['id']:06d}", "id": str(record["id"]),
+        "uid": f"ui-{record['id']:06d}", "cursor_id": str(record["id"]),
         "action": record.get("action", ""), "view": record.get("view", ""),
         "target": record.get("target", ""), "status": record.get("status", ""),
         "session_id": record.get("session_id", ""),

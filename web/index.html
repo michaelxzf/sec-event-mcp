@@ -144,7 +144,7 @@
           <label class="check"><input type="checkbox" name="drain"> Drain all pages</label>
           <button class="btn" type="submit">Poll</button>
         </form>
-        <p class="muted">Page size is the MCP <code>poll_events</code> limit. "Drain all pages" repeats it until the queue is exhausted, so that mode can return more rows than the page size.</p>
+        <p class="muted">Page size is the MCP <code>poll_events</code> limit. "Drain all pages" repeats it until the queue is exhausted, so that mode can return more rows than the page size. Event UIDs are globally unique; <code>since_id</code> / <code>next_since_id</code> are per-connector numeric cursors.</p>
         <div id="poll-summary" class="muted"></div>
       </div>
       <div class="grid-2">
@@ -181,6 +181,7 @@
           <button class="btn" type="submit">Load events</button>
         </form>
         <div id="events-summary" class="muted"></div>
+        <p class="muted">Event UID is the unique identifier across all connectors. <code>cursor_id</code> in the detail JSON is the per-connector MCP poll cursor, not an event ID.</p>
       </div>
       <div class="grid-2">
         <div class="card"><div class="card-head"><h2>Loaded rows</h2><span class="tag" id="events-tag">–</span></div><div class="table-wrap"><table id="events-table"></table></div></div>
