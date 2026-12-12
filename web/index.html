@@ -139,11 +139,12 @@
           <label>Connector<select name="connector" id="poll-connector"></select></label>
           <label>Transport<select name="transport" id="poll-transport"></select></label>
           <label>Since ID<input type="number" name="since_id" value="0" min="0"></label>
-          <label>Limit<input type="number" name="limit" id="poll-limit" min="1"></label>
+          <label>Page size<input type="number" name="limit" id="poll-limit" min="1" max="200"></label>
           <label>Verdict<select name="verdict"><option value="">All</option><option value="true_positive">Genuine</option><option value="false_positive">False positive</option></select></label>
           <label class="check"><input type="checkbox" name="drain"> Drain all pages</label>
           <button class="btn" type="submit">Poll</button>
         </form>
+        <p class="muted">Page size is the MCP <code>poll_events</code> limit. "Drain all pages" repeats it until the queue is exhausted, so that mode can return more rows than the page size.</p>
         <div id="poll-summary" class="muted"></div>
       </div>
       <div class="grid-2">
@@ -176,13 +177,13 @@
         <form id="event-filters" class="form horizontal">
           <label>Connector<select name="connector"><option value="">All</option></select></label>
           <label>Verdict<select name="verdict"><option value="">All</option><option value="true_positive">Genuine</option><option value="false_positive">False positive</option></select></label>
-          <label>Limit<input type="number" name="limit" value="50" min="1"></label>
+          <label>Limit (rows)<input type="number" name="limit" id="event-limit" value="50" min="1" max="200"></label>
           <button class="btn" type="submit">Load events</button>
         </form>
         <div id="events-summary" class="muted"></div>
       </div>
       <div class="grid-2">
-        <div class="card"><div class="table-wrap"><table id="events-table"></table></div></div>
+        <div class="card"><div class="card-head"><h2>Loaded rows</h2><span class="tag" id="events-tag">–</span></div><div class="table-wrap"><table id="events-table"></table></div></div>
         <div class="card"><div class="card-head"><h2>Event detail</h2></div><pre class="console tall" id="events-detail">Select an event to inspect it.</pre></div>
       </div>
     </section>

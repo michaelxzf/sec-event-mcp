@@ -385,7 +385,7 @@ $('#run-dataset').addEventListener('click', () => runTest('generate100', '#datas
 /* ---------- polling and events ---------- */
 function eventTable(target, rows, emptyMessage) {
   if (!rows.length) { $(target).innerHTML = `<tbody><tr><td class="muted">${esc(emptyMessage)}</td></tr></tbody>`; return; }
-  $(target).innerHTML = `<thead><tr><th>ID</th><th>Connector</th><th>Verdict</th><th>Scenario</th><th>Generated at</th></tr></thead><tbody>${
+  $(target).innerHTML = `<thead><tr><th>Event ID</th><th>Connector</th><th>Verdict</th><th>Scenario</th><th>Generated at</th></tr></thead><tbody>${
     rows.map((r, i) => `<tr class="clickable" data-index="${i}"><td class="mono">${r.id}</td><td>${esc(r.connector)}</td>
       <td>${badge(r.verdict)}</td><td class="mono">${esc(r.scenario)}</td><td class="muted">${esc(r.generated_at)}</td></tr>`).join('')
   }</tbody></table>`;
@@ -415,10 +415,19 @@ $('#event-filters').addEventListener('submit', async (e) => {
   try {
     const q = new URLSearchParams(body).toString();
     const result = await api(`/api/events?${q}`);
-    $('#events-summary').textContent = `${result.total} matching events · ${result.by_verdict.true_positive || 0} genuine · ${result.by_verdict.false_positive || 0} false positive · showing ${result.items.length}`;
-    eventTable('#events-table', result.items, 'No events found.');
-    wireDetail('#events-table', '#events-detail', result.items);
+    const cap = Math.max(1, Number(body.limit) || result.limit || 50);
+    const rows = result.items.slice(0, cap);
+    $('#events-summary').textContent = `${result.total} matching events · ${result.by_verdict.true_positive || 0} genuine · ${result.by_verdict.false_positive || 0} false positive · showing ${rows.length} of ${result.total}`;
+    $('#events-tag').textContent = `${rows.length} row${rows.length === 1 ? '' : 's'} · limit ${cap}`;
+    eventTable('#events-table', rows, 'No events found.');
+    wireDetail('#events-table', '#events-detail', rows);
   } catch (err) { toast(err.message, true); }
+});
+$('#event-limit').addEventListener('change', () => {
+  const el = $('#event-limit');
+  const value = Math.min(Math.max(Number(el.value) || 1, Number(el.min) || 1), Number(el.max) || 200);
+  el.value = String(value);
+  $('#event-filters').requestSubmit();
 });
 
 /* ---------- live MCP poll flow demo ---------- */

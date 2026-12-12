@@ -11,8 +11,10 @@ import csv
 import hashlib
 import hmac
 import io
+import hashlib
 import json
 import os
+import re
 import sys
 import zipfile
 from datetime import datetime, timezone
@@ -20,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Body, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, cls_client, cls_stream, logflow, ui_telemetry
@@ -78,6 +80,15 @@ async def require_auth(request: Request, call_next):
     return await call_next(request)
 
 
+@app.middleware("http")
+async def revalidate_ui_assets(request: Request, call_next):
+    """Always revalidate the HTML and static assets so deploys are not masked by browser caches."""
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 @app.get("/login")
 async def login(token: str = "") -> Response:
     """One-click remote login: exchange the password for an HttpOnly session cookie."""
@@ -86,15 +97,26 @@ async def login(token: str = "") -> Response:
     password = os.environ.get("SEC_EVENT_WEB_PASSWORD", "")
     if not password or not hmac.compare_digest(token, password):
         return Response(status_code=401, headers={"WWW-Authenticate": AUTH_REALM})
-    response = RedirectResponse("/", status_code=302)
+    response = RedirectResponse(f"/?v={ui_version()}", status_code=302)
     response.set_cookie(SESSION_COOKIE, session_token(password), httponly=True,
                         samesite="lax", max_age=7 * 24 * 3600)
     return response
 
 
+def ui_version() -> str:
+    return hashlib.sha256((WEB_DIR / "index.html").read_bytes()).hexdigest()[:10]
+
+
 @app.get("/")
-async def index() -> FileResponse:
-    return FileResponse(WEB_DIR / "index.html")
+async def index() -> HTMLResponse:
+    """Serve the panel with content-hashed asset URLs so deploys bypass stale browser caches."""
+    html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    def stamped(match: re.Match) -> str:
+        name = match.group(1)
+        path = WEB_DIR / name
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()[:10] if path.is_file() else "0"
+        return f"/static/{name}?v={digest}"
+    return HTMLResponse(re.sub(r"/static/([\w.-]+)", stamped, html))
 
 
 def _scenario_catalog() -> dict[str, list[dict[str, Any]]]:
@@ -661,6 +683,10 @@ async def export_bundle() -> Response:
 @app.get("/api/events")
 async def events(connector: str | None = None, verdict: str | None = None,
                  limit: int = 50, offset: int = 0) -> dict[str, Any]:
+    if not 1 <= limit <= 200:
+        raise HTTPException(status_code=400, detail="limit must be between 1 and 200")
+    if offset < 0:
+        raise HTTPException(status_code=400, detail="offset must be >= 0")
     settings = load_settings()
     names = [connector] if connector else list(settings["connectors"])
     if any(n not in settings["connectors"] for n in names):
@@ -671,10 +697,11 @@ async def events(connector: str | None = None, verdict: str | None = None,
     if verdict:
         items = [e for e in items if e["verdict"] == verdict]
     items.sort(key=lambda e: (e["generated_at"], e["connector"], e["id"]))
-    return {"total": len(items), "offset": offset, "limit": limit,
+    page = items[offset: offset + limit]
+    return {"total": len(items), "offset": offset, "limit": limit, "showing": len(page),
             "by_verdict": {v: sum(e["verdict"] == v for e in items)
                            for v in (TRUE_POSITIVE, FALSE_POSITIVE)},
-            "items": items[offset: offset + max(1, limit)]}
+            "items": page}
 
 
 @app.get("/api/reports")

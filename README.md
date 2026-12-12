@@ -73,6 +73,12 @@ API: `GET/PUT /api/config`, `POST /api/config/reset`, `GET /api/status`,
 `POST /api/servers/{start,stop,restart}`, `GET /api/logs`,
 `GET /api/export/{manifest,events,ui-interactions,cls,bundle}`.
 
+The Events view's **Limit (rows)** (1–200, enforced by `GET /api/events`) is applied
+immediately when the value changes, and the table header shows `N rows · limit M`.
+The first column is the event ID, not a row number. In the Poll view, **Page size**
+is the MCP `poll_events` limit; "Drain all pages" repeats it until the queue is
+exhausted, so drain can legitimately return more rows than the page size.
+
 ## Public / remote access
 
 `web.host` is `0.0.0.0` in the shipped config, so the panel is served on the VM's
