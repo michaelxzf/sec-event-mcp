@@ -20,6 +20,11 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
+try:
+    from siem.scenarios import SCENARIOS, get_scenario
+except ImportError:  # standalone import from inside the siem directory
+    from scenarios import SCENARIOS, get_scenario
+
 ROOT = Path(__file__).resolve().parent.parent
 HOME = Path.home()
 
@@ -878,6 +883,208 @@ class Siem:
                 "mapped": sum(1 for r in rules if r.get("mitre_tactic") in lookup),
                 "techniques": sorted({r.get("mitre_technique") for r in rules if r.get("mitre_technique")})}
 
+    # ---------- investigation scenario packs ----------
+    def _scenario_pack(self, sid=None, strict=False) -> dict:
+        """Resolve a pack: explicit id, else the active one, else the first pack."""
+        wanted = sid or self.state("active_scenario") or SCENARIOS[0]["id"]
+        pack = get_scenario(wanted)
+        if pack:
+            return pack
+        if strict:
+            raise ValueError(f"unknown scenario: {wanted}")
+        return SCENARIOS[0]
+
+    def scenarios(self) -> dict:
+        active = self.state("active_scenario")
+        active_pack = get_scenario(active)
+        items = []
+        for p in SCENARIOS:
+            items.append({k: p[k] for k in ("id", "name", "case_type", "theme", "accent", "accent2",
+                                            "summary", "entry_point", "severity")})
+            items[-1].update({"event_count": len(p["events"]),
+                              "stage_count": sum(1 for s in p["kill_chain"] if s["count"]),
+                              "asset_count": len(p["architecture"]["assets"]),
+                              "malware_count": len(p["malware"]),
+                              "impacted_count": len(p["impacted"])})
+        return {"scenarios": items, "active": active_pack["id"] if active_pack else None,
+                "active_theme": active_pack["theme"] if active_pack else None}
+
+    def scenario_detail(self, sid: str) -> dict:
+        pack = self._scenario_pack(sid, strict=True)
+        detail = {k: v for k, v in pack.items() if k != "events"}
+        detail["event_count"] = len(pack["events"])
+        detail["event_sample"] = pack["events"][:5]
+        first_uid = pack["events"][0]["uid"]
+        return {"scenario": detail,
+                "preloaded": bool(self.one("select id from logs where uid=?", (first_uid,)))}
+
+    def preload_scenario(self, sid: str, actor="admin") -> dict:
+        pack = self._scenario_pack(sid, strict=True)
+        sid = pack["id"]
+        before = len(self.signals(limit=5000))
+        ingested = self.ingest(pack["events"], source=f"scenario:{sid}")
+        for ioc in pack["iocs"]:
+            try:
+                self.save_ioc(ioc, actor)
+            except sqlite3.IntegrityError:
+                pass
+        case_key = f"scenario-case:{sid}"
+        cid = self.state(case_key)
+        if not cid:
+            cid = f"case-scn-{sid}"
+            if not self.case(cid):
+                created = self.create_case({
+                    "id": cid, "title": f"{pack['name']} investigation", "signal_ids": [],
+                    "priority": "critical" if pack["severity"] == "critical" else "high",
+                    "description": f"{pack['summary']} Entry point: {pack['entry_point']}. "
+                                   f"Root cause: {pack['root_cause']}.",
+                }, actor)
+                cid = created["id"]
+            self.set_state(case_key, cid)
+        self.set_state("active_scenario", sid)
+        self.set_state("active_theme", pack["theme"])
+        signals = max(0, len(self.signals(limit=5000)) - before)
+        diff = {"accepted": ingested["accepted"], "skipped": ingested["skipped"],
+                "events": len(pack["events"]), "iocs": len(pack["iocs"]),
+                "case_id": cid, "theme": pack["theme"], "signals": signals}
+        self.audit(actor, "scenario.preload", sid, "ok", method="PRELOAD", diff=diff)
+        return {"id": sid, "name": pack["name"], "theme": pack["theme"], "accent": pack["accent"],
+                "accepted": ingested["accepted"], "skipped": ingested["skipped"],
+                "events": len(pack["events"]), "iocs": len(pack["iocs"]),
+                "assets": len(pack["architecture"]["assets"]),
+                "impacted": len(pack["impacted"]), "signals": signals,
+                "case_id": cid, "active": sid}
+
+    def correlation_radar(self, sid=None) -> dict:
+        """Deterministic linkage graph for assets, actors, IPs, techniques, malware and signals."""
+        pack = self._scenario_pack(sid)
+        events = pack["events"]
+        arch = pack["architecture"]
+        uids = {e["uid"] for e in events}
+        asset_counts = Counter(e["attributes"]["asset"] for e in events)
+        technique_counts = Counter(e["attributes"]["technique"] for e in events)
+        user_counts = Counter(e["user"] for e in events)
+        ip_counts = Counter(e["attributes"]["src_ip"] for e in events)
+        nodes = []
+
+        def polar(k, n, radius=0.42):
+            angle = 2 * math.pi * k / max(1, n)
+            return round(0.5 + radius * math.cos(angle), 3), round(0.5 + radius * math.sin(angle), 3)
+
+        for a in arch["assets"][:14]:
+            weight = asset_counts.get(a["id"], 0)
+            risk = round(38 + 60 * a["confidence"], 1) if a["infected"] else round(8 + 30 * a["confidence"], 1)
+            nodes.append({"id": f"asset:{a['id']}", "label": a["name"], "kind": "asset",
+                          "weight": weight, "risk": risk, "infected": bool(a["infected"]),
+                          "x": a["x"], "y": a["y"]})
+        extra = []
+        users = sorted(user_counts, key=lambda u: (-user_counts[u], u))[:5]
+        for k, u in enumerate(users):
+            x, y = polar(k + 1, 6, 0.36)
+            extra.append((f"user:{u}", u, "user", user_counts[u], round(min(100, 22 + 4 * user_counts[u]), 1), x, y))
+        src_ips = sorted(ip_counts, key=lambda v: (-ip_counts[v], v))[:5]
+        for k, ip in enumerate(src_ips):
+            x, y = polar(k + 2, 7, 0.44)
+            extra.append((f"ip:{ip}", ip, "ip", ip_counts[ip], round(min(100, 18 + 3 * ip_counts[ip]), 1), x, y))
+        techs = sorted(technique_counts, key=lambda t: (-technique_counts[t], t))[:8]
+        for k, t in enumerate(techs):
+            x, y = polar(k + 3, 9, 0.3)
+            extra.append((f"tech:{t}", t, "technique", technique_counts[t],
+                          round(min(100, 20 + 4 * technique_counts[t]), 1), x, y))
+        for k, m in enumerate(pack["malware"][:3]):
+            x, y = polar(k + 4, 5, 0.24)
+            extra.append((f"malware:{m['family']}", m["name"], "malware",
+                          sum(asset_counts.get(a, 0) for a in m["assets"]),
+                          85.0 if m["severity"] == "critical" else 65.0, x, y))
+        related = [s for s in self.signals(limit=5000) if set(s.get("log_uids") or []) & uids][:4]
+        for k, s in enumerate(related):
+            x, y = polar(k + 5, 6, 0.48)
+            extra.append((f"signal:{s['id']}", s.get("title", s["id"]), "signal",
+                          len(s.get("log_uids") or []),
+                          {"critical": 90.0, "high": 72.0, "medium": 50.0, "low": 30.0}.get(s["severity"], 40.0), x, y))
+        for nid, label, kind, weight, risk, x, y in extra:
+            nodes.append({"id": nid, "label": label, "kind": kind, "weight": weight,
+                          "risk": risk, "infected": kind == "malware", "x": x, "y": y})
+        nodes = nodes[:40]
+        ids = {n["id"] for n in nodes}
+        edges = {}
+
+        def add_edge(frm, to, kind, uid="", evidence=None):
+            if frm not in ids or to not in ids or frm == to:
+                return
+            key = (frm, to, kind)
+            if key not in edges and len(edges) >= 120:
+                return
+            edge = edges.setdefault(key, {"from": frm, "to": to, "kind": kind, "weight": 0, "evidence": []})
+            edge["weight"] += 1
+            for item in ([uid] if uid else []) + list(evidence or []):
+                if item and item not in edge["evidence"] and len(edge["evidence"]) < 5:
+                    edge["evidence"].append(item)
+
+        def first_uid(asset_id):
+            return next((e["uid"] for e in events if e["attributes"]["asset"] == asset_id), "")
+
+        for link in arch["links"]:
+            add_edge(f"asset:{link['from']}", f"asset:{link['to']}", link["kind"], first_uid(link["from"]))
+        for m in pack["malware"]:
+            for aid in m["assets"]:
+                add_edge(f"asset:{aid}", f"malware:{m['family']}", "malware", first_uid(aid))
+        for s in related:
+            hits = [u for u in (s.get("log_uids") or []) if u in uids][:5]
+            assets_hit = list(dict.fromkeys(e["attributes"]["asset"] for e in events if e["uid"] in hits))
+            for aid in assets_hit:
+                add_edge(f"signal:{s['id']}", f"asset:{aid}", "signal", hits[0] if hits else "",
+                         evidence=hits)
+        for e in events:
+            a = e["attributes"]
+            base = f"asset:{a['asset']}"
+            add_edge(base, f"user:{e['user']}", "actor", e["uid"])
+            add_edge(base, f"ip:{a['src_ip']}", "source-ip", e["uid"])
+            add_edge(base, f"tech:{a['technique']}", "technique", e["uid"])
+        edge_list = list(edges.values())[:120]
+        return {"scenario": pack["id"], "nodes": nodes, "edges": edge_list,
+                "stats": {"nodes": len(nodes), "edges": len(edge_list),
+                          "infected": sum(1 for n in nodes if n["infected"]),
+                          "max_risk": max([n["risk"] for n in nodes] or [0])}}
+
+    def architecture(self, sid=None) -> dict:
+        pack = self._scenario_pack(sid)
+        arch = pack["architecture"]
+        return {"scenario": pack["id"], "zones": arch["zones"], "assets": arch["assets"],
+                "links": arch["links"], "active": self.state("active_scenario") == pack["id"]}
+
+    def traceback(self, sid=None, asset=None) -> dict:
+        pack = self._scenario_pack(sid)
+        steps = list(pack["traceback"]["steps"])
+        path = list(pack["traceback"]["path"])
+        if asset:
+            if asset in path:
+                prefix = path[:path.index(asset) + 1]
+                keep = set(prefix)
+                steps = [s for s in steps if s["asset"] in keep]
+                path = prefix
+            else:
+                steps = [s for s in steps if s["asset"] == asset]
+                path = [asset] if steps else []
+        return {"scenario": pack["id"], "steps": steps, "path": path,
+                "entry_point": pack["entry_point"], "root_cause": pack["root_cause"],
+                "infected": [dict(i) for i in pack["impacted"]],
+                "impacted_count": len(pack["impacted"]), "asset": asset}
+
+    def malware_profiles(self, sid=None) -> dict:
+        pack = self._scenario_pack(sid)
+        return {"scenario": pack["id"], "profiles": pack["malware"], "count": len(pack["malware"]),
+                "note": "Synthetic metadata only; no sample was executed on this host"}
+
+    def kill_chain(self, sid=None) -> dict:
+        pack = self._scenario_pack(sid)
+        counts = Counter(e["attributes"]["technique"] for e in pack["events"])
+        return {"scenario": pack["id"], "stages": pack["kill_chain"],
+                "cyber_kill_chain": pack["cyber_kill_chain"], "tactics": list(TACTICS),
+                "techniques": sorted(counts), "coverage": {"mapped": sum(1 for s in pack["kill_chain"] if s["count"]),
+                                                            "total": len(TACTICS)},
+                "technique_counts": dict(sorted(counts.items()))}
+
     # ---------- audit trail ----------
     def audit(self, actor, action, resource, status="ok", method="API", notable=False, diff=None) -> None:
         self.x("insert into audit(ts,actor,action,resource,status,method,notable,diff) values(?,?,?,?,?,?,?,?)",
@@ -924,7 +1131,7 @@ class Siem:
                 "timeseries": timeseries, "severity": stats["by_severity"],
                 "top_rules": stats["by_rule"], "signal_stats": stats,
                 "mitre": self.mitre(), "entities": self.entities()[:8], "tiers": tiers,
-                "coverage": {"content_packs": 3, "pipelines": len(self.pipelines()),
+                "coverage": {"content_packs": 3 + len(SCENARIOS), "pipelines": len(self.pipelines()),
                              "monitors": len(self.monitors()), "threat_intel_indicators": len(self.iocs()),
                              "integrations": self.integrations()}}
 
@@ -1132,6 +1339,15 @@ class Siem:
              "inputSchema": {"type": "object", "properties": {}}},
             {"name": "siem_detect", "description": "Evaluate detection rules now or as a historical job",
              "inputSchema": {"type": "object", "properties": {"historical": {"type": "boolean"}}}},
+            {"name": "siem_scenarios", "description": "List synthetic investigation packs, counts and the active theme",
+             "inputSchema": {"type": "object", "properties": {}}},
+            {"name": "siem_correlation_radar", "description": "Build a correlation graph of assets, actors, IPs, techniques, malware and signals",
+             "inputSchema": {"type": "object", "properties": {"scenario": {"type": "string"}}}},
+            {"name": "siem_traceback", "description": "Trace the attack path from entry point to impacted assets",
+             "inputSchema": {"type": "object", "properties": {"scenario": {"type": "string"},
+                                                            "asset": {"type": "string"}}}},
+            {"name": "siem_kill_chain", "description": "Show ATT&CK tactic stages, cyber kill chain phases and technique counts",
+             "inputSchema": {"type": "object", "properties": {"scenario": {"type": "string"}}}},
         ]
 
     def mcp_call(self, name: str, args: dict):
@@ -1153,6 +1369,14 @@ class Siem:
             return self.overview()
         if name == "siem_detect":
             return self.evaluate_rules(historical=bool(args.get("historical")))
+        if name == "siem_scenarios":
+            return self.scenarios()
+        if name == "siem_correlation_radar":
+            return self.correlation_radar(args.get("scenario"))
+        if name == "siem_traceback":
+            return self.traceback(args.get("scenario"), args.get("asset"))
+        if name == "siem_kill_chain":
+            return self.kill_chain(args.get("scenario"))
         raise ValueError(f"unknown tool: {name}")
 
     def health(self) -> dict:

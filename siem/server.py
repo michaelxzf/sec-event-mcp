@@ -125,7 +125,9 @@ class Handler(BaseHTTPRequestHandler):
         resource = self.route_path().split("/")[2] if self.route_path().startswith("/api/") else "logs"
         resource = {"iocs": "signals", "entities": "signals", "mcp": "integrations",
                     "mitre": "rules", "audit": "audit", "saved-views": "logs",
-                    "notifications": "integrations", "suppressions": "integrations"}.get(resource, resource)
+                    "notifications": "integrations", "suppressions": "integrations",
+                    "scenarios": "logs", "correlation": "logs", "malware": "signals",
+                    "killchain": "rules"}.get(resource, resource)
         need = f"{resource}:{'read' if method == 'GET' else 'write'}"
         return need in perms
 
@@ -410,6 +412,25 @@ class Handler(BaseHTTPRequestHandler):
             return s.gmail_notify_test(bool(data.get("send")))
         if path == "/api/mcp/tools":
             return {"tools": s.mcp_tools()}
+        # ---- investigation scenario packs / correlation ----
+        if path == "/api/scenarios" and method == "GET":
+            return s.scenarios()
+        m = re.fullmatch(r"/api/scenarios/([^/]+)/preload", path)
+        if m and method == "POST":
+            return s.preload_scenario(urllib.parse.unquote(m.group(1)), actor)
+        m = re.fullmatch(r"/api/scenarios/([^/]+)", path)
+        if m and method == "GET":
+            return s.scenario_detail(urllib.parse.unquote(m.group(1)))
+        if path == "/api/correlation/radar" and method == "GET":
+            return s.correlation_radar(q.get("scenario"))
+        if path == "/api/correlation/architecture" and method == "GET":
+            return s.architecture(q.get("scenario"))
+        if path == "/api/correlation/traceback" and method == "GET":
+            return s.traceback(q.get("scenario"), q.get("asset"))
+        if path == "/api/malware" and method == "GET":
+            return s.malware_profiles(q.get("scenario"))
+        if path == "/api/killchain" and method == "GET":
+            return s.kill_chain(q.get("scenario"))
         return None
 
 

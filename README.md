@@ -717,9 +717,54 @@ the SIEM MCP tools in the Integrations view.
 **External deployment.** The service is deployed alongside the existing control
 panel on the VM at `http://43.173.160.204:8089/` (Basic auth user `mike`,
 credentials from VM-only `config/web.auth.env`), started with
-`bash scripts/start_siem.sh`. `python3 scripts/test_siem.py` exercises 69 features
-over HTTP, including the MCP bridge and live tail; both the local and VM runs
-report `69 passed · 0 failed`.
+`bash scripts/start_siem.sh`. `python3 scripts/test_siem.py` exercises 82 features
+over HTTP, including the MCP bridge, live tail and the investigation views; both
+the local and VM runs report `82 passed · 0 failed`.
+
+## Investigation views and 10 scenario packs
+
+`siem/scenarios.py` generates **10 deterministic, distinct synthetic scenario
+packs** (610 events total) for preloading, so every investigation feature can be
+shown with real correlation data. Each pack has its own case type, architecture
+diagram, traceback chain, impacted assets, malware metadata, MITRE ATT&CK stages,
+7-phase cyber kill chain, IOC set and **visual theme** (`body[data-theme=…]` in
+`web/siem.css`), applied automatically when the pack is preloaded.
+
+| Scenario | Case type | Theme |
+| --- | --- | --- |
+| `ransomware-outbreak` | Endpoint / Impact | `ember` |
+| `supply-chain-trojan` | Supply Chain | `violet` |
+| `credential-stuffing` | Identity | `cyan` |
+| `lateral-movement` | Network | `azure` |
+| `data-exfiltration` | Data Loss | `gold` |
+| `dns-tunneling` | Command and Control | `teal` |
+| `insider-threat` | Insider | `rose` |
+| `cloud-metadata-abuse` | Cloud | `indigo` |
+| `phishing-to-malware` | Email | `lime` |
+| `webshell-persistence` | Web | `crimson` |
+
+Five new console views (`INVESTIGATE` nav group): **Correlation Radar** (SVG
+linkage graph of users, hosts, IPs, assets, techniques and malware families with
+risk/infection highlighting), **Traceback** (zone architecture diagram, ordered
+attack path, event trail and "what's infected" table with per-asset trace),
+**Malware Analysis** (synthetic profiles, families, hashes, behaviors, techniques
+and indicators), **Kill Chain** (14 ATT&CK tactics plus 7 cyber-kill-chain phases
+with technique coverage and evidence), and **Scenario Packs** (10 cards with
+one-click idempotent preload and theme switch).
+
+New API: `GET /api/scenarios`, `GET /api/scenarios/<id>`,
+`POST /api/scenarios/<id>/preload`, `GET /api/correlation/radar`,
+`GET /api/correlation/architecture`, `GET /api/correlation/traceback`,
+`GET /api/malware`, `GET /api/killchain`. All accept an optional `?scenario=<id>`
+and default to the active pack. The MCP bridge exposes 13 tools, adding
+`siem_scenarios`, `siem_correlation_radar`, `siem_traceback` and
+`siem_kill_chain`. Preload is idempotent (unique `uid` deduplication), creates one
+case per pack, evaluates detection rules and records an audit event.
+
+**Safety:** every pack is synthetic metadata. No sample, binary or malware is
+executed, downloaded or detonated on the host; profile attestations state this
+explicitly. Real detonation remains exclusive to an external attested isolated
+sandbox.
 
 ## Notes
 

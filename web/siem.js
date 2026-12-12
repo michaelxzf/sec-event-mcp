@@ -62,8 +62,41 @@
     logTab: 'analytics', caseId: null, notebookDraft: null, focusOn: false,
     overview: null, logs: null, signals: null, rules: null, cases: null,
     incidents: null, monitors: null, threatintel: null, pipelines: null,
-    audit: null, notebooks: null, integrations: null
+    audit: null, notebooks: null, integrations: null,
+    radar: null, traceback: null, malware: null, killchain: null, preload: null,
+    theme: 'default', scenario: null, kcTab: 'stages'
   };
+
+  /* ---------- Scenario and theme helpers ---------- */
+  function scenarioQuery(extra) {
+    const p = new URLSearchParams();
+    if (state.scenario) p.set('scenario', state.scenario);
+    Object.keys(obj(extra)).forEach((k) => {
+      const v = extra[k];
+      if (v !== undefined && v !== null && v !== '') p.set(k, v);
+    });
+    const q = p.toString();
+    return q ? '?' + q : '';
+  }
+  function setTheme(theme) {
+    const t = String(theme || 'default');
+    state.theme = t;
+    document.body.dataset.theme = t;
+    const chip = $('#theme-chip');
+    if (chip) chip.innerHTML = `<span class="dot"></span> Theme: ${esc(t)}`;
+  }
+  function clearViewData() {
+    Object.keys(VIEWS).forEach((k) => { state[k] = null; });
+  }
+  function updatePreloadStatus() {
+    const host = $('#preload-status');
+    if (!host) return;
+    const d = obj(obj(state.preload).scenarios);
+    const active = d.active !== undefined ? d.active : state.scenario;
+    host.textContent = active
+      ? `Active scenario: ${active} · Theme: ${d.active_theme || state.theme}`
+      : `No active scenario · Theme: ${state.theme}`;
+  }
 
   /* ---------- Small API helper ---------- */
   async function api(path, options = {}) {
@@ -328,6 +361,85 @@
     }).join('')}</div>`;
   }
 
+  /* ---------- Investigation chart builders (inline SVG / CSS only) ---------- */
+  const clamp01 = (v) => Math.min(1, Math.max(0, num(v)));
+  const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+  function themeColor(v, fallback) {
+    const s = String(v === null || v === undefined ? '' : v);
+    return HEX.test(s) ? s : fallback;
+  }
+  function scenarioSwatchHtml(s, index) {
+    const id = `swatch-${index}`;
+    const a = themeColor(s.accent, '#5b93ff');
+    const b = themeColor(s.accent2 || s.accent, '#a77bff');
+    return `<span class="scenario-swatch" aria-hidden="true"><svg viewBox="0 0 46 32"><defs>
+      <linearGradient id="${esc(id)}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${esc(a)}"/><stop offset="100%" stop-color="${esc(b)}"/></linearGradient>
+      </defs><rect x="1" y="1" width="44" height="30" rx="6" fill="url(#${esc(id)})"/></svg></span>`;
+  }
+  function chipList(v, limit = 8, hot = false, blank = 'No techniques mapped') {
+    const vals = items(v, 'techniques', 'tactics', 'indicators').map((x) => typeof x === 'string'
+      ? x : String(first(x, ['id', 'technique', 'tactic', 'name', 'label', 'indicator', 'value']) || ''));
+    if (!vals.length) return `<span class="hint">${esc(blank)}</span>`;
+    return `<div class="behaviors">${vals.slice(0, limit).map((t) => `<span class="chip${hot ? ' hot' : ''}">${esc(short(t, 26))}</span>`).join('')}${vals.length > limit ? `<span class="chip">+${esc(vals.length - limit)}</span>` : ''}</div>`;
+  }
+  function radarSvg(nodes, edges) {
+    const W = 720, H = 420, pad = 56;
+    const list = (nodes || []).filter(Boolean).map(obj);
+    const links = (edges || []).filter(Boolean).map(obj);
+    if (!list.length) return empty('No correlation nodes for this scenario');
+    const pos = (n) => ({ x: pad + clamp01(n.x) * (W - 2 * pad), y: pad + clamp01(n.y) * (H - 2 * pad) });
+    const map = new Map(list.map((n) => [String(n.id), pos(n)]));
+    const lines = links.map((e) => {
+      const a = map.get(String(e.from)), b = map.get(String(e.to));
+      if (!a || !b) return '';
+      return `<line class="radar-edge" x1="${esc(a.x.toFixed(1))}" y1="${esc(a.y.toFixed(1))}" x2="${esc(b.x.toFixed(1))}" y2="${esc(b.y.toFixed(1))}" stroke-width="${esc((1 + Math.min(4, num(e.weight))).toFixed(1))}" ${inspectAttr(e, 'Correlation edge')}/>`;
+    }).join('');
+    const dots = list.map((n) => {
+      const p = pos(n);
+      const infected = !!n.infected;
+      const r = (5 + Math.min(9, num(n.weight) * .6 + num(n.risk) * .12)).toFixed(1);
+      return `<g class="radar-node${infected ? ' infected' : ''}" data-action="radar-node" data-id="${esc(n.id)}" ${inspectAttr(n, 'Correlation node')}>
+        <circle class="radar-node-dot" cx="${esc(p.x.toFixed(1))}" cy="${esc(p.y.toFixed(1))}" r="${esc(r)}"/>
+        <text class="radar-node-label" x="${esc((p.x + 12).toFixed(1))}" y="${esc((p.y + 3).toFixed(1))}">${esc(short(String(n.label || n.id || 'node'), 22))}</text>
+        <title>${esc(`${n.label || n.id} · risk ${fmtNum(n.risk)}`)}</title></g>`;
+    }).join('');
+    return `<svg class="radar-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Correlation radar">${lines}${dots}</svg>
+      <div class="legend"><span><i class="lg-node"></i>entity</span><span><i class="lg-node infected"></i>infected</span><span><i class="lg-edge"></i>correlation</span><span>${esc(list.length)} nodes · ${esc(links.length)} edges</span></div>`;
+  }
+  function architectureHtml(zones, assets, links) {
+    const zs = (zones || []).filter(Boolean).map(obj);
+    const as = (assets || []).filter(Boolean).map(obj);
+    const ls = (links || []).filter(Boolean).map(obj);
+    if (!zs.length && !as.length) return empty('No architecture data for this scenario');
+    const groups = zs.length ? zs : [{ id: 'all', name: 'All zones', kind: 'zone' }];
+    const cols = groups.map((z) => {
+      const inZone = as.filter((a) => !zs.length || String(a.zone || '') === String(z.id) || String(a.zone || '') === String(z.name || ''));
+      return `<div class="arch-zone"><h4 class="arch-zone-name">${esc(short(String(z.name || z.id), 40))} · ${esc(inZone.length)}</h4>
+        <div class="arch-assets">${inZone.length ? inZone.map((a) => `<div class="arch-asset${a.infected ? ' infected' : ''}" data-action="traceback-asset" data-id="${esc(a.id)}" ${inspectAttr(a, 'Architecture asset')}>
+          <span class="arch-asset-name">${esc(short(String(a.name || a.id), 28))}</span>
+          <span class="arch-asset-meta">${esc(short(String(a.kind || 'asset'), 20))} · ${esc(fmtNum(a.confidence))}${a.infected ? ' · infected' : ''}</span>
+        </div>`).join('') : '<div class="hint">No assets in this zone</div>'}</div></div>`;
+    }).join('');
+    const linkChips = ls.slice(0, 14).map((l) => `<span class="arch-link">${esc(short(String(l.from), 20))} → ${esc(short(String(l.to), 20))} <b>${esc(short(String(l.kind || 'link'), 16))}</b></span>`).join('');
+    return `<div class="arch-zones">${cols}</div>${linkChips ? `<div class="arch-links">${linkChips}</div>` : ''}
+      <div class="legend"><span>${esc(groups.length)} zones</span><span>${esc(as.length)} assets</span><span>${esc(ls.length)} links</span><span><i class="lg-node infected"></i>infected</span></div>`;
+  }
+  function killchainHtml(stages) {
+    const list = (stages || []).filter(Boolean).map(obj);
+    if (!list.length) return empty('No kill chain stages for this scenario');
+    return `<div class="kc-flow">${list.map((s, i) => {
+      const name = String(first(s, ['stage', 'phase', 'tactic', 'name']) || 'phase');
+      const techs = first(s, ['techniques', 'tactics']) || [];
+      return `<div class="kc-phase" ${inspectAttr(s, 'Kill chain phase')}>
+        <div class="kc-phase-index">${esc(String(i + 1).padStart(2, '0'))}</div>
+        <div class="kc-phase-name">${esc(short(name, 48))}</div>
+        <div class="kc-phase-count">${esc(fmtNum(num(first(s, ['count', 'events', 'total']))))}</div>
+        ${chipList(techs)}
+        <div class="kc-phase-meta">${esc(items(first(s, ['evidence'])).length)} evidence items</div>
+      </div>`;
+    }).join('')}</div><div class="legend"><span>${esc(list.length)} phases</span><span>Technique chips show mapped ATT&amp;CK activity</span></div>`;
+  }
+
   /* ---------- Query helpers ---------- */
   function logQueryParams(withRange = true) {
     const p = new URLSearchParams();
@@ -451,6 +563,39 @@
     ]);
     state.integrations = { integrations: i, tools: t, views: v, notifications: n, suppressions: s };
   }
+  async function loadRadar() {
+    const [r, a] = await Promise.all([
+      safe(get('/api/correlation/radar' + scenarioQuery()), 'Correlation radar'),
+      safe(get('/api/correlation/architecture' + scenarioQuery()), 'Architecture')
+    ]);
+    state.radar = { radar: r, architecture: a };
+  }
+  async function loadTraceback() {
+    const asset = state.traceback && state.traceback.asset ? state.traceback.asset : '';
+    const [t, a] = await Promise.all([
+      safe(get('/api/correlation/traceback' + scenarioQuery(asset ? { asset } : {})), 'Traceback'),
+      safe(get('/api/correlation/architecture' + scenarioQuery()), 'Architecture')
+    ]);
+    state.traceback = { traceback: t, architecture: a, asset };
+  }
+  async function loadMalware() {
+    const [m] = await Promise.all([
+      safe(get('/api/malware' + scenarioQuery()), 'Malware profiles')
+    ]);
+    state.malware = { malware: m };
+  }
+  async function loadKillchain() {
+    const [k] = await Promise.all([
+      safe(get('/api/killchain' + scenarioQuery()), 'Kill chain')
+    ]);
+    state.killchain = { killchain: k };
+  }
+  async function loadPreload() {
+    const [s] = await Promise.all([
+      safe(get('/api/scenarios'), 'Scenario packs')
+    ]);
+    state.preload = { scenarios: s };
+  }
 
   /* ---------- View registry ---------- */
   const VIEWS = {
@@ -465,7 +610,12 @@
     pipelines: { title: 'Ingest Pipelines', subtitle: 'Processors, simulation and retention lifecycle', load: loadPipelines, render: () => renderPipelines() },
     audit: { title: 'Audit Trail', subtitle: 'Every actor, action and resource change', load: loadAudit, render: () => renderAudit() },
     notebooks: { title: 'Notebooks', subtitle: 'Investigation notes and reusable analysis', load: loadNotebooks, render: () => renderNotebooks() },
-    integrations: { title: 'Integrations', subtitle: 'Connected sources, MCP tools and saved views', load: loadIntegrations, render: () => renderIntegrations() }
+    integrations: { title: 'Integrations', subtitle: 'Connected sources, MCP tools and saved views', load: loadIntegrations, render: () => renderIntegrations() },
+    radar: { title: 'Correlation Radar', subtitle: 'Entity graph, zone architecture and correlation evidence', load: loadRadar, render: () => renderRadar() },
+    traceback: { title: 'Traceback', subtitle: 'Reconstruct the attack path from entry point to root cause', load: loadTraceback, render: () => renderTraceback() },
+    malware: { title: 'Malware Analysis', subtitle: 'Malware profiles, behaviors, indicators and attestation', load: loadMalware, render: () => renderMalware() },
+    killchain: { title: 'Kill Chain', subtitle: 'ATT&CK stages, cyber kill chain phases and coverage', load: loadKillchain, render: () => renderKillchain() },
+    preload: { title: 'Scenario Packs', subtitle: 'Load a prepared investigation and switch the console theme', load: loadPreload, render: () => renderPreload() }
   };
 
   async function loadView(name) {
@@ -1011,6 +1161,277 @@
       });
   }
 
+  /* ---------- 13. Correlation Radar ---------- */
+  function kpiCards(defs) {
+    return defs.map(([label, value, desc]) => `<div class="kpi"><div class="kpi-n">${esc(fmtNum(value))}</div><div class="kpi-l">${esc(label)}</div><div class="kpi-d">${esc(desc)}</div></div>`).join('');
+  }
+  function renderRadar() {
+    const r = obj(state.radar);
+    const d = obj(r.radar);
+    const a = obj(r.architecture);
+    const nodes = items(d.nodes, 'nodes');
+    const edges = items(d.edges, 'edges');
+    const stats = obj(d.stats);
+    const zones = items(a.zones, 'zones');
+    const assets = items(a.assets, 'assets');
+    const links = items(a.links, 'links');
+    $('#radar-kpis').innerHTML = kpiCards([
+      ['Correlated nodes', stats.nodes !== undefined ? stats.nodes : nodes.length, 'Entities in the graph'],
+      ['Correlation edges', stats.edges !== undefined ? stats.edges : edges.length, 'Relationships with evidence'],
+      ['Infected nodes', stats.infected !== undefined ? stats.infected : nodes.filter((n) => obj(n).infected).length, 'Compromised entities'],
+      ['Peak risk', stats.max_risk !== undefined ? stats.max_risk : Math.max(0, ...nodes.map((n) => num(obj(n).risk))), 'Highest risk score']
+    ]);
+    $('#radar-note').textContent = `Scenario: ${d.scenario || state.scenario || 'active'} · ${nodes.length} nodes · ${edges.length} edges`;
+    $('#radar-architecture-note').textContent = `${zones.length} zones · ${assets.length} assets · ${links.length} links`;
+    $('#radar-graph').innerHTML = isErr(r.radar) ? errBox(r.radar, 'Correlation radar')
+      : !nodes.length ? empty('No correlated entities for this scenario') : radarSvg(nodes, edges);
+    $('#radar-architecture').innerHTML = isErr(r.architecture) ? errBox(r.architecture, 'Architecture')
+      : !zones.length && !assets.length ? empty('No architecture data for this scenario') : architectureHtml(zones, assets, links);
+    $('#radar-nodes-count').textContent = `${nodes.length} nodes · ${edges.length} edges`;
+    $('#radar-nodes').innerHTML = isErr(r.radar) ? errBox(r.radar, 'Correlation radar')
+      : !nodes.length ? empty('No entities to inspect yet')
+        : `<table class="data"><thead><tr><th>Entity</th><th>Kind</th><th>Weight</th><th>Risk</th><th>State</th><th>Inspect</th></tr></thead><tbody>${nodes.map((v) => {
+          const x = obj(v);
+          const infected = !!x.infected;
+          return `<tr ${inspectAttr(x, 'Correlation node')}>
+            <td><div class="cell-main">${esc(short(String(x.label || x.id || 'node'), 60))}</div><div class="cell-sub">${esc(short(String(x.id || ''), 50))}</div></td>
+            <td>${badge(x.kind || 'entity', 'violet')}</td>
+            <td class="num">${esc(fmtNum(x.weight))}</td>
+            <td class="num">${esc(fmtNum(x.risk))}</td>
+            <td>${badge(infected ? 'infected' : 'clean', infected ? 'critical' : 'green')}</td>
+            <td><button class="btn ghost sm" type="button" data-action="radar-node" data-id="${esc(x.id)}">Inspect</button></td></tr>`;
+        }).join('')}</tbody></table>`;
+    const edgePairs = edges.map((e) => {
+      const x = obj(e);
+      return { label: `${String(x.from || '')} → ${String(x.to || '')}`, value: num(x.weight), raw: x };
+    }).sort((p, q) => q.value - p.value);
+    $('#radar-edges').innerHTML = isErr(r.radar) ? errBox(r.radar, 'Correlation radar')
+      : !edges.length ? empty('No correlation evidence for this scenario')
+        : barRows(edgePairs.slice(0, 12), 'v') + kvHtml(stats);
+  }
+
+  /* ---------- 14. Traceback ---------- */
+  function renderTraceback() {
+    const t = obj(state.traceback);
+    const d = obj(t.traceback);
+    const a = obj(t.architecture);
+    const steps = items(d.steps, 'steps');
+    const infected = items(d.infected, 'infected');
+    const path = items(d.path, 'path');
+    const archAssets = items(a.assets, 'assets');
+    const zones = items(a.zones, 'zones');
+    const links = items(a.links, 'links');
+    $('#traceback-kpis').innerHTML = kpiCards([
+      ['Traceback steps', steps.length, 'Reconstructed events'],
+      ['Path length', path.length, 'Assets in the attack path'],
+      ['Impacted assets', num(d.impacted_count) || infected.length, 'Assets affected by the intrusion'],
+      ['Selected asset', d.asset || t.asset || 'all', 'Current traceback scope']
+    ]);
+    $('#traceback-note').textContent = `Scenario: ${d.scenario || state.scenario || 'active'} · ${steps.length} steps · ${path.length} hops`;
+    $('#traceback-architecture-note').textContent = `${zones.length} zones · ${archAssets.length} assets · ${links.length} links`;
+    $('#traceback-architecture').innerHTML = isErr(t.architecture) ? errBox(t.architecture, 'Architecture')
+      : !zones.length && !archAssets.length ? empty('No architecture data for this scenario') : architectureHtml(zones, archAssets, links);
+    const select = $('#traceback-asset-select');
+    const chosen = String(d.asset || t.asset || '');
+    const candidates = [...new Set([...infected, ...archAssets].map((v) => String(first(v, ['id', 'asset', 'name']) || '')).filter(Boolean))];
+    select.innerHTML = `<option value="">All assets</option>${candidates.map((id) => `<option value="${esc(id)}"${id === chosen ? ' selected' : ''}>${esc(short(id, 60))}</option>`).join('')}`;
+    select.value = candidates.includes(chosen) ? chosen : '';
+    $('#traceback-path').innerHTML = isErr(t.traceback) ? errBox(t.traceback, 'Traceback')
+      : kvHtml({
+        'entry point': d.entry_point || 'unknown',
+        'root cause': d.root_cause || 'unknown',
+        asset: chosen || 'all',
+        'impacted count': fmtNum(num(d.impacted_count) || infected.length),
+        path: path.length ? path.map((p) => String(p)).join(' → ') : 'no path reported'
+      });
+    $('#traceback-timeline').innerHTML = isErr(t.traceback) ? errBox(t.traceback, 'Traceback')
+      : !steps.length ? empty('No traceback steps for this asset')
+        : timelineHtml(steps.map((s) => {
+          const x = obj(s);
+          return {
+            ts: x.ts,
+            title: `${String(x.technique || x.tactic || 'step')} · ${String(x.asset || '')}`,
+            text: String(x.message || x.action || ''),
+            raw: x
+          };
+        }));
+    $('#traceback-steps').innerHTML = isErr(t.traceback) ? errBox(t.traceback, 'Traceback')
+      : !steps.length ? empty('No traceback steps for this asset')
+        : `<table class="data"><thead><tr><th>Step</th><th>Asset</th><th>Technique / Tactic</th><th>Action</th><th>Confidence</th></tr></thead><tbody>${steps.map((s) => {
+          const x = obj(s);
+          return `<tr ${inspectAttr(x, 'Traceback step')}>
+            <td class="num">${esc(fmtNum(x.step))}</td>
+            <td class="mono">${esc(short(String(x.asset || '—'), 40))}</td>
+            <td><div class="cell-main">${esc(short(String(x.technique || '—'), 30))}</div><div class="cell-sub">${esc(short(String(x.tactic || ''), 40))}</div></td>
+            <td>${esc(short(String(x.action || x.message || '—'), 80))}</td>
+            <td class="num">${esc(fmtNum(x.confidence))}</td></tr>`;
+        }).join('')}</tbody></table>`;
+    $('#traceback-infected').innerHTML = isErr(t.traceback) ? errBox(t.traceback, 'Traceback')
+      : !infected.length ? empty('No impacted assets reported')
+        : `<table class="data"><thead><tr><th>Asset</th><th>Zone</th><th>Kind</th><th>Confidence</th><th>First event</th><th>Trace</th></tr></thead><tbody>${infected.map((v) => {
+          const x = typeof v === 'string' ? { id: v, name: v } : obj(v);
+          return `<tr ${inspectAttr(x, 'Impacted asset')}>
+            <td><div class="cell-main">${esc(short(String(x.name || x.id || 'asset'), 60))}</div><div class="cell-sub">${esc(short(String(x.id || ''), 50))}</div></td>
+            <td class="mono">${esc(short(String(x.zone || '—'), 30))}</td>
+            <td>${badge(x.kind || 'asset', 'violet')}</td>
+            <td class="num">${esc(fmtNum(x.confidence))}</td>
+            <td><div class="mono">${esc(short(String(x.first_uid || '—'), 30))}</div><div class="cell-sub">${esc(short(String(x.technique || ''), 30))}</div></td>
+            <td><button class="btn ghost sm" type="button" data-action="traceback-asset" data-id="${esc(x.id)}">Trace</button></td></tr>`;
+        }).join('')}</tbody></table>`;
+  }
+
+  /* ---------- 15. Malware Analysis ---------- */
+  function renderMalware() {
+    const m = obj(state.malware);
+    const d = obj(m.malware);
+    const profiles = items(d.profiles, 'profiles');
+    const families = [...new Set(profiles.map((p) => String(obj(p).family || 'unknown')))];
+    const techniqueCount = profiles.reduce((n, p) => n + items(obj(p).techniques, 'techniques').length, 0);
+    $('#malware-count').textContent = `${profiles.length} profiles`;
+    $('#malware-kpis').innerHTML = kpiCards([
+      ['Profiles', num(d.count) || profiles.length, 'Malware samples analyzed'],
+      ['Families', families.length, 'Distinct malware families'],
+      ['Techniques', techniqueCount, 'Mapped ATT&CK techniques'],
+      ['Indicators', profiles.reduce((n, p) => n + items(obj(p).indicators, 'indicators').length, 0), 'Collected indicators']
+    ]);
+    $('#malware-profiles').innerHTML = isErr(m.malware) ? errBox(m.malware, 'Malware profiles')
+      : !profiles.length ? empty('No malware profiles for this scenario')
+        : `<table class="data"><thead><tr><th>Sample</th><th>Family</th><th>SHA-256</th><th>Assets</th><th>Severity</th><th>Inspect</th></tr></thead><tbody>${profiles.map((v) => {
+          const x = obj(v);
+          return `<tr ${inspectAttr(x, 'Malware profile')}>
+            <td><div class="cell-main">${esc(short(String(x.name || 'sample'), 60))}</div><div class="cell-sub">${esc(items(x.assets, 'assets').length)} affected assets</div></td>
+            <td>${badge(x.family || 'unknown', 'violet')}</td>
+            <td class="mono">${esc(short(String(x.sha256 || '—'), 40))}</td>
+            <td class="num">${esc(items(x.assets, 'assets').length)}</td>
+            <td>${badge(x.severity || 'high')}</td>
+            <td><button class="btn ghost sm" type="button" data-action="malware-profile" data-id="${esc(x.name)}">Inspect</button></td></tr>`;
+        }).join('')}</tbody></table>`;
+    const behaviorPairs = {};
+    profiles.forEach((p) => items(obj(p).behaviors, 'behaviors').forEach((b) => {
+      const label = String(typeof b === 'string' ? b : (first(b, ['name', 'behavior', 'label', 'id']) || 'behavior'));
+      behaviorPairs[label] = (behaviorPairs[label] || 0) + 1;
+    }));
+    $('#malware-behaviors').innerHTML = isErr(m.malware) ? errBox(m.malware, 'Malware profiles')
+      : barRows(normalizePairs(behaviorPairs).slice(0, 14), 'a');
+    $('#malware-indicators').innerHTML = isErr(m.malware) ? errBox(m.malware, 'Malware profiles')
+      : !profiles.length ? empty('No indicators for this scenario')
+        : listRows(profiles, (v) => {
+          const x = obj(v);
+          return `<div class="list-row" ${inspectAttr(x, 'Malware profile')}><div>
+            <div class="t">${esc(short(String(x.name || 'sample'), 60))}</div>
+            <div class="m mono">${esc(short(String(x.sha256 || '—'), 64))}</div>
+            ${chipList(x.indicators, 10, true, 'No indicators reported')}
+            ${chipList(x.techniques, 8, false, 'No techniques mapped')}
+            <div class="m">${esc(short(String(x.attestation || d.note || ''), 180))}</div></div>
+            ${badge(x.severity || 'high')}</div>`;
+        });
+  }
+
+  /* ---------- 16. Kill Chain ---------- */
+  function setKcTab(name) {
+    const tab = name === 'phases' ? 'phases' : 'stages';
+    state.kcTab = tab;
+    $$('.tab[data-kc-tab]').forEach((b) => {
+      const on = b.dataset.kcTab === tab;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', String(on));
+    });
+    $$('.kc-pane').forEach((p) => p.classList.toggle('active', p.id === `kc-pane-${tab}`));
+  }
+  function killchainTactics(stages, tactics, counts) {
+    const stageList = stages.map(obj);
+    const names = (tactics.length ? tactics : stageList.map((s) => first(s, ['tactic', 'stage', 'phase']) || ''))
+      .map((t) => String(typeof t === 'string' ? t : (first(t, ['name', 'tactic', 'id', 'stage']) || '')))
+      .filter(Boolean);
+    return [...new Set(names)].map((name) => {
+      const matched = stageList.filter((s) => String(first(s, ['tactic', 'stage', 'phase']) || '') === name);
+      const techs = matched.flatMap((s) => items(first(s, ['techniques']), 'techniques'));
+      const cells = (techs.length ? techs : Object.keys(counts)).map((t) => {
+        const tid = String(typeof t === 'string' ? t : (first(t, ['id', 'technique', 'name']) || ''));
+        const count = num(counts[tid] !== undefined ? counts[tid] : (typeof t === 'object' ? first(t, ['count']) : 1));
+        return { id: tid, name: tid, count, raw: { tactic: name, technique: tid, count } };
+      }).filter((z) => z.id);
+      return { name, techniques: cells };
+    });
+  }
+  function renderKillchain() {
+    const k = obj(state.killchain);
+    const d = obj(k.killchain);
+    const stages = items(d.stages, 'stages');
+    const phases = items(d.cyber_kill_chain, 'cyber_kill_chain');
+    const tactics = items(d.tactics, 'tactics');
+    const techniques = items(d.techniques, 'techniques');
+    const coverage = obj(d.coverage);
+    const counts = obj(d.technique_counts);
+    $('#killchain-kpis').innerHTML = kpiCards([
+      ['ATT&CK stages', stages.length, 'Mapped attack stages'],
+      ['Tactics', tactics.length, 'Distinct tactics observed'],
+      ['Techniques', techniques.length || Object.keys(counts).length, 'Distinct techniques observed'],
+      ['Coverage', coverage.mapped !== undefined && coverage.total ? `${fmtNum(coverage.mapped)} / ${fmtNum(coverage.total)}` : '—', 'Mapped over total events']
+    ]);
+    $('#killchain-note').textContent = `Scenario: ${d.scenario || state.scenario || 'active'} · ${stages.length} stages · ${phases.length} kill chain phases`;
+    $('#killchain-stages').innerHTML = isErr(k.killchain) ? errBox(k.killchain, 'Kill chain')
+      : !stages.length ? empty('No ATT&CK stages for this scenario') : killchainHtml(stages);
+    $('#killchain-phases').innerHTML = isErr(k.killchain) ? errBox(k.killchain, 'Kill chain')
+      : !phases.length ? empty('No cyber kill chain phases for this scenario') : killchainHtml(phases);
+    $('#killchain-coverage').innerHTML = isErr(k.killchain) ? errBox(k.killchain, 'Kill chain')
+      : kvHtml({ ...coverage, tactics: tactics.length, techniques: techniques.length, stages: stages.length });
+    $('#killchain-techniques').innerHTML = isErr(k.killchain) ? errBox(k.killchain, 'Kill chain')
+      : mitreGridHtml(killchainTactics(stages, tactics, counts));
+    const evidence = stages.flatMap((s) => {
+      const x = obj(s);
+      const stage = String(first(x, ['stage', 'tactic', 'phase']) || '');
+      return items(first(x, ['evidence']), 'evidence').map((e) => {
+        const uid = typeof e === 'string' ? e : String(first(e, ['uid', 'id', 'event']) || '');
+        return { stage, uid, raw: { stage, uid, evidence: e } };
+      });
+    });
+    $('#killchain-evidence').innerHTML = isErr(k.killchain) ? errBox(k.killchain, 'Kill chain')
+      : !evidence.length ? empty('No stage evidence for this scenario')
+        : `<table class="data"><thead><tr><th>Stage</th><th>Tactic</th><th>Evidence</th><th>Count</th></tr></thead><tbody>${evidence.slice(0, 60).map((e) => {
+          return `<tr ${inspectAttr(e.raw, 'Stage evidence')}>
+            <td class="mono">${esc(short(e.stage, 50))}</td>
+            <td>${esc(short(String(first(obj(stages.find((s) => String(first(s, ['stage']) || '') === e.stage)), ['tactic']) || '—'), 50))}</td>
+            <td class="mono">${esc(short(e.uid, 60))}</td>
+            <td class="num">${esc(fmtNum(first(obj(stages.find((s) => String(first(s, ['stage']) || '') === e.stage)), ['count']) || 0))}</td></tr>`;
+        }).join('')}</tbody></table>`;
+    setKcTab(state.kcTab);
+  }
+
+  /* ---------- 17. Scenario Packs ---------- */
+  function renderPreload() {
+    const p = obj(state.preload);
+    const d = obj(p.scenarios);
+    const list = items(d.scenarios, 'scenarios');
+    updatePreloadStatus();
+    $('#preload-cards').innerHTML = isErr(p.scenarios) ? errBox(p.scenarios, 'Scenario packs')
+      : !list.length ? empty('No scenario packs available')
+        : `<div class="scenario-grid">${list.map((v, i) => {
+          const s = obj(v);
+          const id = String(s.id || '');
+          const active = String(d.active || '') === id;
+          const counts = [
+            ['Events', s.event_count], ['Stages', s.stage_count], ['Assets', s.asset_count],
+            ['Malware', s.malware_count], ['Impacted', s.impacted_count]
+          ];
+          return `<div class="scenario-card${active ? ' active' : ''}">
+            <div class="scenario-head">${scenarioSwatchHtml(s, i)}
+              <div><div class="scenario-name">${esc(short(String(s.name || id), 50))}</div>
+                <div class="scenario-type">${esc(short(String(s.case_type || 'case'), 40))} · ${esc(short(String(s.theme || 'default'), 20))}</div></div>
+              ${active ? badge('active', 'green') : ''}
+            </div>
+            <p class="scenario-summary">${esc(short(String(s.summary || 'No summary available'), 240))}</p>
+            <div class="scenario-counts">${counts.map(([label, value]) => `<div class="scenario-count"><b>${esc(fmtNum(value))}</b><span>${esc(label)}</span></div>`).join('')}</div>
+            <div class="scenario-entry">Entry point: ${esc(short(String(s.entry_point || 'unknown'), 70))} · ${badge(s.severity || 'high')}</div>
+            <div class="btn-row">
+              <button class="btn primary sm" type="button" data-action="scenario-preload" data-id="${esc(id)}">${active ? 'Reload pack' : 'Load pack'}</button>
+              <button class="btn ghost sm" type="button" data-action="scenario-detail" data-id="${esc(id)}">Details</button>
+            </div></div>`;
+        }).join('')}</div>`;
+    $('#preload-detail').innerHTML = isErr(p.scenarios) ? errBox(p.scenarios, 'Scenario packs')
+      : kvHtml({ packs: list.length, active: d.active || 'none', 'active theme': d.active_theme || state.theme });
+  }
+
   /* ---------- Actions (data-action / data-submit dispatch) ---------- */
   const ACTIONS = {
     'nav-toggle': () => {
@@ -1362,8 +1783,71 @@
       if (!query) { toast('Suppression query is required', 'error'); return; }
       await save('/api/suppressions', 'POST', { name: query, query, reason }, 'Suppression added');
       $('#suppression-query').value = '';
+    },
+    'radar-refresh': () => loadView('radar'),
+    'radar-node': (el) => {
+      const nodes = items(obj(obj(state.radar).radar).nodes, 'nodes');
+      const node = nodes.find((n) => String(obj(n).id || '') === el.dataset.id);
+      if (node) openInspector(`Correlation node: ${el.dataset.id}`, node);
+      else toast('Node not found in the current graph', 'error');
+    },
+    'traceback-asset': async (el) => {
+      const id = String(el.dataset.id || '');
+      if (id) {
+        const prev = obj(state.traceback);
+        state.traceback = { traceback: prev.traceback, architecture: prev.architecture, asset: id };
+      }
+      if (state.view !== 'traceback') { await activate('traceback'); return; }
+      await runTraceback(id);
+    },
+    'traceback-run': () => runTraceback($('#traceback-asset-select').value),
+    'malware-profile': (el) => {
+      const profiles = items(obj(obj(state.malware).malware).profiles, 'profiles');
+      const profile = profiles.find((p) => String(obj(p).name || '') === el.dataset.id);
+      if (profile) openInspector(`Malware profile: ${el.dataset.id}`, profile);
+      else toast('Profile not found in the current result set', 'error');
+    },
+    'killchain-tab': (el) => setKcTab(el.dataset.kcTab),
+    'scenario-refresh': async () => {
+      await loadView('preload');
+      toast('Scenario packs refreshed', 'success');
+    },
+    'scenario-detail': async (el) => {
+      const id = el.dataset.id;
+      if (!id) { toast('Scenario id is missing', 'error'); return; }
+      const r = await get('/api/scenarios/' + encodeURIComponent(id));
+      const manifest = obj(r.scenario || r);
+      const name = String(first(manifest, ['name', 'id']) || id);
+      openInspector(`Scenario pack: ${name}`, r.scenario || r);
+      const host = $('#preload-detail');
+      if (host) host.innerHTML = kvHtml({
+        id, name, theme: first(manifest, ['theme']) || 'default',
+        'case type': first(manifest, ['case_type']) || 'unknown',
+        'event count': fmtNum(first(manifest, ['event_count']) || items(manifest.event_sample, 'event_sample').length),
+        'event sample': items(manifest.event_sample, 'event_sample').length,
+        preloaded: r.preloaded === true ? 'yes' : 'no'
+      });
+    },
+    'scenario-preload': async (el) => {
+      const id = el.dataset.id;
+      if (!id) { toast('Scenario id is missing', 'error'); return; }
+      const result = await post('/api/scenarios/' + encodeURIComponent(id) + '/preload');
+      state.scenario = result.active;
+      setTheme(result.theme);
+      toast(`${result.name || id} loaded: ${fmtNum(result.accepted)} accepted, ${fmtNum(result.skipped)} skipped`, 'success');
+      clearViewData();
+      updatePreloadStatus();
+      await loadView(state.view);
     }
   };
+
+  async function runTraceback(asset) {
+    const id = String(asset || '');
+    const t = await safe(get('/api/correlation/traceback' + scenarioQuery(id ? { asset: id } : {})), 'Traceback');
+    const prev = obj(state.traceback);
+    state.traceback = { traceback: t, architecture: prev.architecture, asset: id };
+    if (state.view === 'traceback') renderTraceback();
+  }
 
   /* ---------- Event wiring ---------- */
   function bindStatic() {
@@ -1416,6 +1900,14 @@
 
   async function boot() {
     bindStatic();
+    setTheme('default');
+    const scenarios = await safe(get('/api/scenarios'), 'Scenario packs');
+    if (!isErr(scenarios)) {
+      state.preload = { scenarios };
+      state.scenario = scenarios.active;
+      if (scenarios.active_theme) setTheme(scenarios.active_theme);
+      updatePreloadStatus();
+    }
     const name = location.hash.replace('#', '');
     await activate(VIEWS[name] ? name : 'overview');
     health();

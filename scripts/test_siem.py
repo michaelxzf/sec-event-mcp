@@ -227,6 +227,348 @@ def main():
 
     check("live tail SSE streams ingested event", live_tail_check)
 
+    # ---- investigation scenario packs / correlation / MCP coverage ----
+    scenario_ids = ("ransomware-outbreak", "supply-chain-trojan", "credential-stuffing",
+                    "lateral-movement", "data-exfiltration", "dns-tunneling", "insider-threat",
+                    "cloud-metadata-abuse", "phishing-to-malware", "webshell-persistence")
+    scenario_themes = ("ember", "violet", "cyan", "azure", "gold", "teal", "rose", "indigo",
+                       "lime", "crimson")
+
+    def scenario_catalog_check():
+        d = call("GET", "/api/scenarios")
+        items = d.get("scenarios")
+        if not isinstance(items, list) or len(items) != 10:
+            raise AssertionError(f"expected 10 scenarios, got {len(items) if isinstance(items, list) else items!r}")
+        keys = ("id", "name", "case_type", "theme", "accent", "accent2", "summary", "entry_point",
+                "severity", "event_count", "stage_count", "asset_count", "malware_count", "impacted_count")
+        for item in items:
+            missing = [k for k in keys if k not in item]
+            if missing:
+                raise AssertionError(f"scenario {item.get('id')} missing keys {missing}")
+            if not isinstance(item["event_count"], int) or item["event_count"] <= 0:
+                raise AssertionError(f"{item['id']} event_count not positive: {item['event_count']!r}")
+        got_ids = [i["id"] for i in items]
+        got_themes = [i["theme"] for i in items]
+        if len(set(got_ids)) != 10 or set(got_ids) != set(scenario_ids):
+            raise AssertionError(f"scenario ids mismatch: {got_ids}")
+        if len(set(got_themes)) != 10 or set(got_themes) != set(scenario_themes):
+            raise AssertionError(f"scenario themes mismatch: {got_themes}")
+        total = sum(i["event_count"] for i in items)
+        if total != 610:
+            raise AssertionError(f"total event_count {total} != 610")
+        if "active" not in d or "active_theme" not in d:
+            raise AssertionError(f"catalog missing active/active_theme: {list(d)}")
+        return {"total": total, "events": {i["id"]: i["event_count"] for i in items},
+                "themes": {i["id"]: i["theme"] for i in items}}
+
+    catalog = check("scenario catalog", scenario_catalog_check)
+
+    def scenario_detail_check():
+        sid = scenario_ids[0]
+        d = call("GET", f"/api/scenarios/{sid}")
+        detail = d.get("scenario") or {}
+        for k in ("event_count", "event_sample", "architecture", "traceback",
+                  "kill_chain", "malware", "iocs"):
+            if k not in detail:
+                raise AssertionError(f"scenario detail missing {k}")
+        if not isinstance(detail["event_count"], int) or detail["event_count"] <= 0:
+            raise AssertionError(f"detail event_count invalid: {detail['event_count']!r}")
+        if not isinstance(detail["event_sample"], list) or not detail["event_sample"]:
+            raise AssertionError("detail event_sample empty")
+        if not isinstance(d.get("preloaded"), bool):
+            raise AssertionError(f"detail preloaded not bool: {d.get('preloaded')!r}")
+        if catalog and detail["event_count"] != catalog["events"][sid]:
+            raise AssertionError(f"detail event_count {detail['event_count']} != catalog {catalog['events'][sid]}")
+        bad = call("GET", "/api/scenarios/no-such-scenario-pack", expect=400)
+        if "error" not in bad:
+            raise AssertionError(f"unknown id 400 lacked error: {bad!r}")
+        return detail
+
+    check("scenario detail", scenario_detail_check)
+
+    def preload_all_check():
+        results = {}
+        keys = ("id", "name", "theme", "accent", "accepted", "skipped", "events",
+                "iocs", "assets", "impacted", "signals", "case_id", "active")
+        for sid in scenario_ids:
+            r = call("POST", f"/api/scenarios/{sid}/preload", {})
+            missing = [k for k in keys if k not in r]
+            if missing:
+                raise AssertionError(f"{sid} preload missing keys {missing}")
+            if r["id"] != sid or r["active"] != sid:
+                raise AssertionError(f"{sid} preload not active: id={r['id']} active={r['active']}")
+            if r["events"] <= 0 or r["accepted"] < 0 or r["skipped"] < 0:
+                raise AssertionError(f"{sid} invalid counts: {r}")
+            if r["accepted"] + r["skipped"] != r["events"]:
+                raise AssertionError(f"{sid} accepted+skipped {r['accepted']}+{r['skipped']} != events {r['events']}")
+            if not r["case_id"] or not r["theme"]:
+                raise AssertionError(f"{sid} missing case_id/theme: {r}")
+            if catalog and (r["events"] != catalog["events"][sid] or r["theme"] != catalog["themes"][sid]):
+                raise AssertionError(f"{sid} events/theme disagree with catalog: {r}")
+            results[sid] = r
+        themes = {r["theme"] for r in results.values()}
+        if len(themes) != 10 or themes != set(scenario_themes):
+            raise AssertionError(f"preload themes not 10 distinct expected: {sorted(themes)}")
+        if sum(r["events"] for r in results.values()) != 610:
+            raise AssertionError("preload event total != 610")
+        return results
+
+    preloads = check("preload all 10 scenario packs", preload_all_check)
+
+    def preload_idempotency_check():
+        if not preloads:
+            raise AssertionError("preload all 10 scenario packs did not complete")
+        sid = scenario_ids[-1]
+        r = call("POST", f"/api/scenarios/{sid}/preload", {})
+        expected = preloads[sid]["events"]
+        if r.get("accepted") != 0:
+            raise AssertionError(f"repeat preload accepted {r.get('accepted')} != 0")
+        if r.get("skipped") != expected:
+            raise AssertionError(f"repeat preload skipped {r.get('skipped')} != {expected} events")
+        if r.get("case_id") != preloads[sid]["case_id"]:
+            raise AssertionError(f"repeat preload case_id {r.get('case_id')} != {preloads[sid]['case_id']}")
+        if r.get("active") != sid:
+            raise AssertionError(f"repeat preload active {r.get('active')} != {sid}")
+        return r
+
+    check("preload idempotency", preload_idempotency_check)
+
+    def active_scenario_check():
+        d = call("GET", "/api/scenarios")
+        if d.get("active") != scenario_ids[-1]:
+            raise AssertionError(f"active {d.get('active')!r} != {scenario_ids[-1]}")
+        if d.get("active_theme") != scenario_themes[-1]:
+            raise AssertionError(f"active_theme {d.get('active_theme')!r} != {scenario_themes[-1]}")
+        return d["active"]
+
+    check("active scenario", active_scenario_check)
+
+    def radar_check():
+        explicit, active = scenario_ids[0], scenario_ids[-1]
+        for label, path, wanted in (("explicit", f"/api/correlation/radar?scenario={explicit}", explicit),
+                                    ("default", "/api/correlation/radar", active)):
+            d = call("GET", path)
+            if d.get("scenario") != wanted:
+                raise AssertionError(f"{label} radar scenario {d.get('scenario')!r} != {wanted}")
+            nodes, edges, stats = d.get("nodes"), d.get("edges"), d.get("stats") or {}
+            if not nodes or not edges:
+                raise AssertionError(f"{label} radar empty nodes/edges: {len(nodes or [])}/{len(edges or [])}")
+            nkeys = {"id", "label", "kind", "weight", "risk", "infected", "x", "y"}
+            for n in nodes:
+                missing = nkeys - set(n)
+                if missing:
+                    raise AssertionError(f"{label} node {n.get('id')} missing {sorted(missing)}")
+                for c in ("x", "y"):
+                    v = n[c]
+                    if not isinstance(v, (int, float)) or not 0 <= v <= 1:
+                        raise AssertionError(f"{label} node {n['id']} {c}={v!r} outside 0..1")
+            ids = {n["id"] for n in nodes}
+            if len(ids) != len(nodes):
+                raise AssertionError(f"{label} radar duplicate node ids")
+            if not any(n["infected"] for n in nodes):
+                raise AssertionError(f"{label} radar has no infected node")
+            if stats.get("nodes") != len(nodes) or stats.get("edges") != len(edges):
+                raise AssertionError(f"{label} radar stats inconsistent: {stats}")
+            if stats.get("infected") != sum(1 for n in nodes if n["infected"]):
+                raise AssertionError(f"{label} radar infected stat mismatch: {stats}")
+            for e in edges:
+                if not {"from", "to", "kind", "weight", "evidence"} <= set(e):
+                    raise AssertionError(f"{label} edge missing keys: {e}")
+                if e["from"] not in ids or e["to"] not in ids:
+                    raise AssertionError(f"{label} edge references unknown node: {e['from']} -> {e['to']}")
+        return True
+
+    check("correlation radar", radar_check)
+
+    def architecture_check():
+        sid = scenario_ids[0]
+        d = call("GET", f"/api/correlation/architecture?scenario={sid}")
+        zones, assets, links = d.get("zones"), d.get("assets"), d.get("links")
+        if d.get("scenario") != sid:
+            raise AssertionError(f"architecture scenario {d.get('scenario')!r} != {sid}")
+        if not zones or not assets or not links:
+            raise AssertionError("architecture zones/assets/links empty")
+        zone_ids = {z["id"] for z in zones}
+        asset_ids = {a["id"] for a in assets}
+        known = zone_ids | asset_ids
+        for a in assets:
+            if not isinstance(a.get("infected"), bool):
+                raise AssertionError(f"asset {a.get('id')} infected not bool: {a.get('infected')!r}")
+            if a.get("zone") not in zone_ids:
+                raise AssertionError(f"asset {a.get('id')} unknown zone {a.get('zone')!r}")
+        for link in links:
+            if link.get("from") not in known or link.get("to") not in known:
+                raise AssertionError(f"link references unknown id: {link}")
+        if not isinstance(d.get("active"), bool):
+            raise AssertionError(f"architecture active not bool: {d.get('active')!r}")
+        return len(known)
+
+    check("architecture diagram", architecture_check)
+
+    def traceback_check():
+        sid = scenario_ids[0]
+        d = call("GET", f"/api/correlation/traceback?scenario={sid}")
+        steps, path = d.get("steps"), d.get("path")
+        if not steps or not isinstance(steps, list):
+            raise AssertionError("traceback steps empty")
+        nums = [s.get("step") for s in steps]
+        if nums != sorted(nums) or len(set(nums)) != len(nums):
+            raise AssertionError(f"traceback step numbers not ordered/unique: {nums}")
+        if not path:
+            raise AssertionError("traceback path empty")
+        if not d.get("infected") or not d.get("root_cause") or not d.get("entry_point"):
+            raise AssertionError("traceback infected/root_cause/entry_point empty")
+        if d.get("impacted_count") != len(d["infected"]):
+            raise AssertionError("traceback impacted_count != len(infected)")
+        first_infected = d["infected"][0]
+        asset = first_infected["id"] if isinstance(first_infected, dict) else first_infected
+        f = call("GET", f"/api/correlation/traceback?scenario={sid}&asset={asset}")
+        if f.get("asset") != asset:
+            raise AssertionError(f"filtered traceback asset {f.get('asset')!r} != {asset}")
+        fsteps = f.get("steps") or []
+        if not fsteps or len(fsteps) > len(steps):
+            raise AssertionError(f"filtered steps not filtered: {len(fsteps)} vs {len(steps)}")
+        allowed = set(f.get("path") or [])
+        if any(s["asset"] not in allowed for s in fsteps):
+            raise AssertionError("filtered steps contain assets outside filtered path")
+        return len(fsteps)
+
+    check("traceback chain", traceback_check)
+
+    def malware_check():
+        import re
+
+        def assert_synthetic(text, where):
+            low = text.lower()
+            if "synthetic" not in low or "no sample was executed" not in low:
+                raise AssertionError(f"{where} does not attest synthetic metadata / no execution: {text!r}")
+            remainder = (low.replace("no sample was executed", "")
+                         .replace("no execution", "").replace("never executed", ""))
+            if "execut" in remainder or "detonat" in remainder:
+                raise AssertionError(f"{where} claims execution: {text!r}")
+
+        keys = ("name", "family", "sha256", "behaviors", "assets", "techniques",
+                "severity", "indicators", "attestation")
+        seen = 0
+        for sid in scenario_ids:
+            d = call("GET", f"/api/malware?scenario={sid}")
+            profiles = d.get("profiles")
+            if d.get("scenario") != sid:
+                raise AssertionError(f"malware scenario {d.get('scenario')!r} != {sid}")
+            if not profiles:
+                raise AssertionError(f"{sid} malware profiles empty")
+            if d.get("count") != len(profiles):
+                raise AssertionError(f"{sid} count {d.get('count')} != {len(profiles)}")
+            assert_synthetic(d.get("note") or "", f"{sid} note")
+            for p in profiles:
+                missing = [k for k in keys if k not in p]
+                if missing:
+                    raise AssertionError(f"{sid} profile missing {missing}")
+                if not re.fullmatch(r"[0-9a-fA-F]{64}", p["sha256"]):
+                    raise AssertionError(f"{sid} profile {p['name']} sha256 not 64 hex: {p['sha256']!r}")
+                for k in ("family", "behaviors", "assets", "techniques"):
+                    if not p[k]:
+                        raise AssertionError(f"{sid} profile {p['name']} empty {k}")
+                assert_synthetic(p["attestation"], f"{sid} profile {p['name']} attestation")
+                seen += 1
+        return seen
+
+    check("malware profiles (metadata only)", malware_check)
+
+    def killchain_check():
+        phases = ("Reconnaissance", "Weaponization", "Delivery", "Exploitation",
+                  "Installation", "Command and Control", "Actions on Objectives")
+        for sid in scenario_ids:
+            d = call("GET", f"/api/killchain?scenario={sid}")
+            if d.get("scenario") != sid:
+                raise AssertionError(f"killchain scenario {d.get('scenario')!r} != {sid}")
+            stages = d.get("stages") or []
+            if len(stages) < 10:
+                raise AssertionError(f"{sid}: only {len(stages)} tactic stages, expected >= 10")
+            ckc = d.get("cyber_kill_chain") or []
+            if len(ckc) != 7 or [p.get("phase") for p in ckc] != list(phases):
+                raise AssertionError(f"{sid}: cyber_kill_chain phases != 7 expected: {[p.get('phase') for p in ckc]}")
+            for phase in ckc:
+                if not {"phase", "tactics", "count", "evidence"} <= set(phase):
+                    raise AssertionError(f"{sid}: CKC phase missing keys: {phase}")
+                if not isinstance(phase["tactics"], list) or not isinstance(phase["evidence"], list):
+                    raise AssertionError(f"{sid}: CKC phase tactics/evidence not lists: {phase}")
+                if not isinstance(phase["count"], int) or phase["count"] < 0:
+                    raise AssertionError(f"{sid}: CKC phase count invalid: {phase}")
+                if bool(phase["tactics"]) != (phase["count"] > 0):
+                    raise AssertionError(f"{sid}: CKC phase tactics/count inconsistent: {phase}")
+            if catalog and sum(p["count"] for p in ckc) != catalog["events"][sid]:
+                raise AssertionError(f"{sid}: CKC counts sum != scenario event_count")
+            if not d.get("techniques") or not d.get("technique_counts"):
+                raise AssertionError(f"{sid}: techniques/technique_counts empty")
+            if set(d["technique_counts"]) != set(d["techniques"]):
+                raise AssertionError(f"{sid}: technique_counts keys != techniques")
+            cov = d.get("coverage") or {}
+            if not 0 <= cov.get("mapped", -1) <= cov.get("total", 0):
+                raise AssertionError(f"{sid}: coverage inconsistent: {cov}")
+            tactics = d.get("tactics") or []
+            if len(tactics) < 10 or cov.get("total") != len(tactics):
+                raise AssertionError(f"{sid}: coverage.total {cov.get('total')} vs {len(tactics)} tactics")
+        return len(phases)
+
+    check("MITRE cyber kill chain", killchain_check)
+
+    def mcp_coverage_check():
+        listed = call("POST", "/mcp", {"jsonrpc": "2.0", "id": 101, "method": "tools/list"})
+        tools = (listed.get("result") or {}).get("tools")
+        if not isinstance(tools, list) or len(tools) != 13:
+            got = len(tools) if isinstance(tools, list) else tools
+            raise AssertionError(f"tools/list should list 13 tools, got {got!r}")
+        names = {t.get("name") for t in tools}
+        new_tools = {"siem_scenarios", "siem_correlation_radar", "siem_traceback", "siem_kill_chain"}
+        if not new_tools <= names:
+            raise AssertionError(f"tools/list missing {sorted(new_tools - names)}")
+        sid = scenario_ids[0]
+        cases = (
+            ("siem_scenarios", {}, {"scenarios", "active", "active_theme"}),
+            ("siem_correlation_radar", {"scenario": sid}, {"scenario", "nodes", "edges", "stats"}),
+            ("siem_traceback", {"scenario": sid},
+             {"scenario", "steps", "path", "entry_point", "root_cause", "infected", "impacted_count", "asset"}),
+            ("siem_kill_chain", {"scenario": sid},
+             {"scenario", "stages", "cyber_kill_chain", "tactics", "techniques", "coverage", "technique_counts"}),
+        )
+        for i, (name, args, keys) in enumerate(cases):
+            res = call("POST", "/mcp", {"jsonrpc": "2.0", "id": 200 + i, "method": "tools/call",
+                                       "params": {"name": name, "arguments": args}})
+            content = (res.get("result") or {}).get("content") or []
+            text = content[0].get("text") if content and isinstance(content[0], dict) else None
+            if not isinstance(text, str):
+                raise AssertionError(f"{name} tools/call returned no content text: {str(res)[:250]}")
+            try:
+                payload = json.loads(text)
+            except ValueError as exc:
+                raise AssertionError(f"{name} content not parseable JSON: {exc}: {text[:120]!r}")
+            if not isinstance(payload, dict):
+                raise AssertionError(f"{name} content JSON not object: {type(payload).__name__}")
+            missing = keys - set(payload)
+            if missing:
+                raise AssertionError(f"{name} content missing keys {sorted(missing)}")
+            if name == "siem_scenarios" and len(payload["scenarios"]) != 10:
+                raise AssertionError("siem_scenarios content lacks 10 scenarios")
+            if name == "siem_correlation_radar" and (not payload["nodes"] or not payload["edges"]):
+                raise AssertionError("siem_correlation_radar content empty graph")
+            if name == "siem_traceback" and not payload["steps"]:
+                raise AssertionError("siem_traceback content empty steps")
+            if name == "siem_kill_chain" and len(payload["cyber_kill_chain"]) != 7:
+                raise AssertionError("siem_kill_chain content != 7 CKC phases")
+        return len(tools)
+
+    check("MCP tool coverage", mcp_coverage_check)
+
+    def overview_packs_check():
+        d = call("GET", "/api/overview")
+        packs = (d.get("coverage") or {}).get("content_packs")
+        if packs != 13:
+            raise AssertionError(f"coverage.content_packs {packs!r} != 13 (3 baseline + 10 packs)")
+        return packs
+
+    check("overview content packs", overview_packs_check)
+
     print(f"\n{len(PASSED)} passed · {len(FAILED)} failed")
     for name, reason in FAILED:
         print(f"  FAIL {name}: {reason}")
