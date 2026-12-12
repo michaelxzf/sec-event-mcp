@@ -427,7 +427,32 @@ generator never creates WorkBuddy automations.
 The gallery is `results/gallery.html`; the coverage index is
 `results/html_index.json`; the manifest `.workbuddy/skills/flow-manifest.json`
 lists `html_reports`, `html_renderer`, `html_gallery`, `html_index`,
-`reference_catalog`, `reference_helper`, `regenerate_all` and `analysis_views`.
+`reference_catalog`, `reference_helper`, `regenerate_all`, `analysis_views`,
+`individual_runs` and `individual_runs_board`.
+
+### Individual skill reruns for the WorkBuddy demonstration
+
+`scripts/run_skills_individually.py` invokes **each of the 24 installed skills
+separately** through its own script in its own process (instead of the single
+`regenerate_all.py` pass), then calls `python3 -m sec_event_mcp.report_views`
+to render the HTML reports. For every invocation it records the exit code, wall
+time, stdout/stderr tail, generated report and the matching path in the
+WorkBuddy skill store `~/.workbuddy/skills/<skill>`. It is fully offline and
+prints no credentials.
+
+```bash
+python3 scripts/run_skills_individually.py
+python3 -m http.server 8933 --directory results   # open http://127.0.0.1:8933/workbuddy_skill_runs.html
+```
+
+Outputs are gitignored, like the rest of `results/`: the self-contained animated
+board `results/workbuddy_skill_runs.html`, the machine-readable
+`results/workbuddy_skill_runs.json` and the Markdown table
+`results/workbuddy_skill_runs.md`. The verified run produced **24/24**
+invocations with exit code 0, **24 HTML reports** and **24 skills installed in
+the WorkBuddy skill store**. For the live demonstration, 24 one-time automations
+named `demo-skill-<skill>` each bind exactly one skill and rerun it individually;
+each run reports its KPIs, diagrams, references and one concrete `uid` example.
 
 ### Internet reference data for every risk and binary
 

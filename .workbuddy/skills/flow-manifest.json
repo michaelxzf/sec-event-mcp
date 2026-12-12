@@ -12,6 +12,9 @@
   "reference_catalog": "config/threat_references.json",
   "reference_helper": "sec_event_mcp/threat_refs.py",
   "regenerate_all": "scripts/regenerate_all.py",
+  "individual_runs": "scripts/run_skills_individually.py",
+  "individual_runs_board": "results/workbuddy_skill_runs.html",
+  "individual_runs_index": "results/workbuddy_skill_runs.json",
   "analysis_views": [
     "log-malware-analysis", "log-mitre-attack-flow", "log-ai-security-analysis",
     "log-false-positive-checkup", "log-hourly-high-relevance",
