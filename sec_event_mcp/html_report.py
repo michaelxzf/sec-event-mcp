@@ -156,6 +156,10 @@ pre{background:#070f1d;border:1px solid var(--line);border-radius:10px;padding:1
 footer{color:var(--muted);font:11px ui-monospace,Menlo,monospace;text-align:center;padding:20px;border-top:1px solid var(--line)}
 .reveal{animation:rise .55s ease both}@keyframes rise{from{opacity:0;transform:translateY(12px)}}
 body.no-motion *,body.no-motion *:before,body.no-motion *:after{animation:none!important;transition:none!important}
+body.focus:before,body.focus:after,body.focus .kpi:before{display:none}
+body.focus h1{background:none;color:#e8f2fb;-webkit-text-fill-color:#e8f2fb;animation:none}
+body.focus section[data-kind="detail"]{display:none}
+body.focus .panel{box-shadow:none}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media (max-width:820px){header.top,.bar{padding-left:18px;padding-right:18px}main{padding:20px 18px 50px}}
 """
@@ -183,6 +187,13 @@ $('#copy').onclick=()=>{navigator.clipboard.writeText(ib.textContent).then(()=>{
 $$('.gnode').forEach(n=>n.addEventListener('click',()=>{
  const id=n.getAttribute('data-node');$$('.edge').forEach(e=>e.style.opacity=(e.getAttribute('data-node')===id||!id)?'1':'.12');}));
 $('#reset').onclick=()=>{$$('.edge').forEach(e=>e.style.opacity='.75');ins.classList.remove('open')};
+const replay=()=>{const off=body.classList.contains('no-motion');if(off)body.classList.remove('no-motion');
+ $$('.reveal,.edge,.fill,.arrow,.node,.kpi').forEach(el=>{el.style.animation='none';void el.offsetWidth;el.style.animation=''});
+ $$('.kpi .n').forEach(counter);$$('.edge').forEach(e=>e.style.opacity='.75');ins.classList.remove('open');
+ if(off)body.classList.add('no-motion');};
+if($('#replay'))$('#replay').onclick=replay;
+if($('#focus'))$('#focus').onclick=()=>{const on=body.classList.toggle('focus');$('#focus').classList.toggle('on',on);
+ $('#focus').textContent=on?'Show details':'Focus diagrams';};
 """
 
 
@@ -226,9 +237,9 @@ class Report:
         self.sections: list[str] = []
         self.generated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
-    def _section(self, title: str, subtitle: str, body: str) -> "Report":
+    def _section(self, title: str, subtitle: str, body: str, kind: str = "detail") -> "Report":
         self.sections.append(
-            f'<section class="panel reveal"><h2>{esc(title)}</h2>'
+            f'<section class="panel reveal" data-kind="{esc(kind)}"><h2>{esc(title)}</h2>'
             + (f'<div class="hint">{esc(subtitle)}</div>' if subtitle else '<div style="height:12px"></div>')
             + body + "</section>")
         return self
@@ -245,7 +256,7 @@ class Report:
                 f'<div class="num">STEP {i+1:02d}</div><div class="t">{esc(n.get("title", ""))}</div>'
                 f'<div class="m">{esc(n.get("metric", ""))}</div><div class="d">{esc(n.get("detail", ""))}</div></div>')
         out.append("</div>")
-        return self._section(title, subtitle or "Click any step to inspect its full contract.", "".join(out))
+        return self._section(title, subtitle or "Click any step to inspect its full contract.", "".join(out), "diagram")
 
     def bars(self, items: list[dict], title, subtitle="", unit="", tone="") -> "Report":
         vals = [float(x.get("value", 0) or 0) for x in items] or [0]
@@ -261,7 +272,7 @@ class Report:
                 f'<div class="track"><div class="fill {tone}" style="--w:{w:.2f}%"></div></div>'
                 f'<div class="val">{num(v)}{esc(unit)}</div></div>')
         out.append("</div>")
-        return self._section(title, subtitle, "".join(out))
+        return self._section(title, subtitle, "".join(out), "diagram")
 
     def heatmap(self, rows: list[str], cols: list[str], cells: dict, title, subtitle="") -> "Report":
         vals = [float(v) for v in cells.values() if isinstance(v, (int, float))] or [0]
@@ -282,7 +293,7 @@ class Report:
         out.append('</div><div class="legend"><span>Scale</span><i style="background:rgba(56,232,208,.1)"></i>'
                    f'<span>0</span><i style="background:rgba(56,232,208,.95)"></i><span>{num(top)}</span>'
                    '<span>· click a cell for its exact value</span></div>')
-        return self._section(title, subtitle, "".join(out))
+        return self._section(title, subtitle, "".join(out), "diagram")
 
     def matrix(self, columns: list[dict], title, subtitle="") -> "Report":
         out = ['<div class="matrix">']
@@ -296,7 +307,7 @@ class Report:
                 out.append('<div class="hint" style="margin:0">No mapped events</div>')
             out.append("</div>")
         out.append("</div>")
-        return self._section(title, subtitle, "".join(out))
+        return self._section(title, subtitle, "".join(out), "diagram")
 
     def graph(self, nodes: list[dict], edges: list[dict], title, subtitle="") -> "Report":
         """Animated column-layout node-link SVG diagram."""
@@ -339,7 +350,7 @@ class Report:
                        f'<text x="{x:.0f}" y="{y + r + 13:.0f}" class="glab">{esc(n["label"])}</text>'
                        f'<text x="{x:.0f}" y="{y + 4:.0f}" font-size="9" fill="#04121a" text-anchor="middle">{num(n.get("weight", ""))}</text></g>')
         out.append("</svg>")
-        return self._section(title, subtitle or "Animated links show weighted relationships; click a node to trace its edges.", "".join(out))
+        return self._section(title, subtitle or "Animated links show weighted relationships; click a node to trace its edges.", "".join(out), "diagram")
 
     def sankey(self, layers: list[dict], links: list[dict], title, subtitle="") -> "Report":
         """Proportional three-layer flow ribbons."""
@@ -388,7 +399,7 @@ class Report:
                            f'<text x="{x+8:.0f}" y="{y+min(h/2+14,32):.0f}" fill="#38e8d0" font-size="9" '
                            f'font-family="ui-monospace,Menlo,monospace">{num(v)}</text></g>')
         out.append("</svg>")
-        return self._section(title, subtitle or "Ribbon thickness is proportional to the measured value.", "".join(out))
+        return self._section(title, subtitle or "Ribbon thickness is proportional to the measured value.", "".join(out), "diagram")
 
     def donut(self, items: list[dict], title, subtitle="") -> "Report":
         total = sum(float(x["value"]) for x in items) or 1
@@ -407,7 +418,7 @@ class Report:
             out.append(f'<div><i style="background:{colors[i%len(colors)]}"></i>{esc(x["label"])} · <b>{num(x["value"])}</b> '
                        f'({100*float(x["value"])/total:.1f}%)</div>')
         out.append("</div></div>")
-        return self._section(title, subtitle, "".join(out))
+        return self._section(title, subtitle, "".join(out), "diagram")
 
     def radar(self, axes: list[str], series: list[dict], title, subtitle="") -> "Report":
         W, H, cx, cy, R = 520, 380, 260, 190, 135
@@ -433,7 +444,7 @@ class Report:
         for si, s in enumerate(series):
             out.append(f'<div><i style="background:{["#38e8d0","#a77bff","#ffb454"][si%3]}"></i>{esc(s["name"])}</div>')
         out.append("</div></div>")
-        return self._section(title, subtitle, "".join(out))
+        return self._section(title, subtitle, "".join(out), "diagram")
 
     def timeline(self, items: list[dict], title, subtitle="") -> "Report":
         out = ['<div class="tl">']
@@ -442,7 +453,7 @@ class Report:
                        f'<div class="t">{esc(x.get("time", ""))}</div><div class="h">{esc(x.get("title", ""))}</div>'
                        f'<div class="b">{esc(x.get("body", ""))}</div></div>')
         out.append("</div>")
-        return self._section(title, subtitle, "".join(out))
+        return self._section(title, subtitle, "".join(out), "diagram")
 
     def table(self, headers: list[str], rows: list[list], title, subtitle="") -> "Report":
         out = ["<table><thead><tr>" + "".join(f"<th>{esc(h)}</th>" for h in headers) + "</tr></thead><tbody>"]
@@ -514,7 +525,8 @@ class Report:
 <div class="sub">{esc(meta)}</div><div class="badges"><span class="pill">HTML REPORT</span>
 {('<span class="pill b">STAGE ' + esc(self.stage) + '</span>') if self.stage != "" else ''}
 {badges}</div></header>
-<div class="bar"><button id="motion" class="on">Effects on</button><button id="reset">Reset</button>
+<div class="bar"><button id="motion" class="on">Effects on</button><button id="replay">Replay</button>
+<button id="focus">Focus diagrams</button><button id="reset">Reset</button>
 <a class="chip" href="gallery.html">Gallery</a>{nav}</div>
 <main><div class="kpis">{kpis}</div>{''.join(self.sections)}</main>
 <div class="inspector" id="inspector"><h3 id="ititle"></h3>
@@ -542,7 +554,8 @@ def gallery(entries: list[dict], path: str | Path | None = None) -> Path:
            f'<div class="sub">Every skill regenerates a self-contained animated HTML report with clear analysis diagrams.</div>'
            f'<div class="badges"><span class="pill">{len(entries)} REPORTS</span><span class="pill b">OFFLINE</span>'
            f'<span class="pill v">ANIMATED DIAGRAMS</span><span class="pill a">SELF-CONTAINED</span></div></header>'
-           f'<div class="bar"><button id="motion" class="on">Effects on</button><button id="reset">Reset</button>'
+           f'<div class="bar"><button id="motion" class="on">Effects on</button><button id="replay">Replay</button>'
+           f'<button id="focus">Focus diagrams</button><button id="reset">Reset</button>'
            f'<a class="chip" href="workbuddy_task_prompts.html">Task prompts</a></div>'
            f'<main><div class="kpis"><div class="kpi"><div class="n">{len(entries)}</div><div class="l">HTML reports</div>'
            f'<div class="d">One per skill</div></div><div class="kpi"><div class="n">{len(set(e.get("category") for e in entries))}</div>'

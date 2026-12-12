@@ -403,7 +403,10 @@ glowing KPI cards with count-up, an explicit **analysis-flow diagram**, animated
 SVG node-link graphs, Sankey ribbons, heatmaps, tactic matrices, donuts, radars,
 timelines, tables, evidence cards and a click-to-inspect JSON panel. All content
 is server-rendered from local logs, so a text-only extractor sees the same data.
-Effects can be toggled off and `prefers-reduced-motion` is honored.
+Effects can be toggled off and `prefers-reduced-motion` is honored. The topbar
+also carries **Replay** (restart every animation), **Focus diagrams** (hide the
+detail panels and leave only the diagram sections), **Effects on/off** and
+**Reset**.
 
 | New analysis skill | HTML report | What it shows |
 | --- | --- | --- |
@@ -453,6 +456,46 @@ invocations with exit code 0, **24 HTML reports** and **24 skills installed in
 the WorkBuddy skill store**. For the live demonstration, 24 one-time automations
 named `demo-skill-<skill>` each bind exactly one skill and rerun it individually;
 each run reports its KPIs, diagrams, references and one concrete `uid` example.
+Those 24 one-time tasks were later consolidated into the five diagram tasks
+described below (the old rows are soft-deleted, their results kept).
+
+### Five consolidated diagram reports and auto-run tasks
+
+`scripts/build_diagram_reports.py` folds the 24 skills into **five** reports, each
+driven by exactly one distinct diagram type, so no report repeats another
+family's effects. `--only <type>` regenerates just one report, leaving the
+five-report index and gallery intact:
+
+```bash
+python3 scripts/build_diagram_reports.py                 # all five + index + gallery
+python3 scripts/build_diagram_reports.py --only radar   # one auto-run task's report
+python3 -m http.server 8933 --directory results        # open http://127.0.0.1:8933/diagram_gallery.html
+```
+
+| # | Diagram type | Report | What it shows | Skills |
+| --- | --- | --- | --- | --- |
+| 1 | `radar` | `results/diagram-radar.html` | Tactic radar split by verdict | 5 |
+| 2 | `linkage` | `results/diagram-linkage.html` | Animated connector→scenario→technique node-link graph | 5 |
+| 3 | `sankey` | `results/diagram-sankey.html` | Proportional egress ribbons across three layers | 5 |
+| 4 | `heatmap` | `results/diagram-heatmap.html` | Verdict × scenario false-positive heatmap | 5 |
+| 5 | `timeline` | `results/diagram-timeline.html` | Ordered incident steps with a replayable detonation tail | 4 |
+
+Each report has exactly one `data-kind="diagram"` section; the four remaining
+sections are provenance/checkup detail that **Focus diagrams** hides. The index
+`results/diagram_reports.json` records the five types, their 24 unique skills (no
+duplicates) and the four controls; `results/diagram_<type>.json` holds the
+diagram's data. Reports are self-contained and offline, with no external scripts
+or stylesheets.
+
+The five **auto-run** WorkBuddy automations live in their own space/folder
+`sec-event-mcp-5-diagrams` (`/Users/tencent/WorkBuddy/spaces/sec-event-mcp-5-diagrams`),
+each named `diagram-auto-<type>`, with its own working directory, its own
+`<type>.prompt.md`, a one-time schedule and a distinct `sourceKey` so the
+scheduler does not serialize them. Each prompt asks for one short result with its
+KPIs, the four controls and one "How it's done" flow diagram of the five task
+names; it guards `uid` vs `cursor_id`, never prints credentials and stops with a
+one-line note if results are missing or the panel is unreachable. `index.md` in
+that folder lists all five.
 
 ### Internet reference data for every risk and binary
 
@@ -465,7 +508,7 @@ Suspicious Files guidance, MITRE ATLAS and the OWASP 2025 Top 10 for LLM apps.
 `sec_event_mcp/html_report.py` renders clickable citation cards plus plain
 citation tables (readable by text-only extractors).
 
-Every report has an "Internet reference data" section. All **100 scored risk
+Every report has an "Internet reference data" section. All **101 scored risk
 items** in `results/log_ai_security_analysis.json` and all **18 emulated binary
 profiles** in `results/log_sandbox_binary_analysis.json` carry resolved reference
 IDs and full reference metadata; the 13 observed techniques and all 20 scenarios
