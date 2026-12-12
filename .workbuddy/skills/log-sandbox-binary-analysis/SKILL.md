@@ -30,6 +30,9 @@ at once, run `python3 scripts/regenerate_all.py`.
 KPI cards, an explicit analysis-flow diagram, multiple data-driven charts
 (bars, matrices, graphs, timelines, heatmaps, ribbons, cards), a click-to-inspect
 JSON panel and an effects toggle. The report is self-contained and offline.
+A "Per-process purpose analysis" table explains the purpose of every projected
+process, and a "Real detonation checklist" states what an isolated real sandbox
+would have to confirm before any projected verdict becomes observed telemetry.
 
 ## Interpretation
 

@@ -84,6 +84,35 @@ SANDBOX_STEPS = [
     {"title": "Emulated filesystem", "metric": "write hints", "detail": "Derived from persistence and execution techniques"},
     {"title": "Verdict", "metric": "suspicious / benign", "detail": "Benign context is weighted; no sample is detonated"},
 ]
+PROCESS_PURPOSE = {
+    "process execution": (
+        "shell / interpreter process",
+        "Start a command interpreter to run the log-indicated script or shell command",
+        "Execution-stage behavior; an isolated sandbox would observe child processes, arguments and command lines"),
+    "payload ingress": (
+        "download / transfer process",
+        "Bring the log-indicated payload or tool chain onto the host",
+        "Ingress precedes execution; an isolated sandbox would capture artifact hashes and the source endpoint"),
+    "network egress": (
+        "outbound connection process",
+        "Move data or contact an external endpoint (C2, pool or destination)",
+        "Egress suggests data movement or C2; an isolated sandbox would record protocol, volume and destination reputation"),
+    "persistence / privilege / evasion": (
+        "system modification process",
+        "Establish persistence, raise privileges or remove traces",
+        "High-impact behavior; an isolated sandbox would diff filesystem, configuration and audit logs"),
+    "compute abuse": (
+        "compute-intensive worker",
+        "Consume CPU/GPU cycles for mining or similar workloads",
+        "Resource abuse; an isolated sandbox would measure CPU time, process tree and pool connections"),
+}
+REAL_SANDBOX_REQUIREMENTS = [
+    "Isolated, non-production network with controlled egress and no production credentials",
+    "Disposable snapshot/rollback VM with a monitored process, network and filesystem trace",
+    "A genuine sample or artifact hash, which this log-only dataset does not contain",
+    "Observed detonation telemetry replacing every projected behavior in this report",
+    "CISA/NIST-aligned quarantine and evidence handling before any verdict is promoted to a detection",
+]
 HOURLY_FLOW = [
     {"title": "Hour ingest", "metric": "relevance gate", "detail": "Score the hour's related log content"},
     {"title": "Cluster", "metric": "signature groups", "detail": "Group same-signature content"},
@@ -579,11 +608,25 @@ def v_sandbox(ctx, siblings):
     suspicious = [p for p in profiles if p["emulated_verdict"].startswith("suspicious")]
     types = Counter(p["inferred_type"] for p in profiles)
     behaviors = Counter(b for p in profiles for b in p["emulated_behaviors"])
+    process_analysis = []
+    for p in profiles:
+        for b in p["emulated_behaviors"]:
+            label, purpose, sandbox_check = PROCESS_PURPOSE[b]
+            process_analysis.append({
+                "uid": p["uid"], "inferred_type": p["inferred_type"], "scenario": p["scenario"],
+                "technique": p["technique"], "tactic": p["tactic"], "behavior": b,
+                "projected_process": label, "purpose": purpose, "analyst_note": sandbox_check,
+                "real_sandbox_check": sandbox_check, "emulated_verdict": p["emulated_verdict"],
+                "evidence_source": "existing log row (no sample)", "references": p["references"][:3],
+            })
     payload = {"method": "log-evidence emulation; no binary, sample or command was executed or downloaded",
                "profiles": profiles, "inferred_types": dict(types), "emulated_behaviors": dict(behaviors),
                "suspicious": len(suspicious), "benign_context": len(profiles) - len(suspicious),
                "emulated_detonation_steps": [s["title"] for s in SANDBOX_STEPS],
                "disclaimer": "Projected behaviors are derived from scenario/action/technique fields only; they are not observed sandbox telemetry.",
+               "process_purpose_analysis": process_analysis,
+               "real_sandbox_requirements": REAL_SANDBOX_REQUIREMENTS,
+               "real_detonation_performed": False,
                "reference_data": "config/threat_references.json · verified with WebSearch/WebFetch on 2026-12-12"}
     refs = _refs(*(REFS.for_artifact(t) for t in types), REFS.for_risk("sandbox"),
                  REFS.for_risk("malware"), limit=14)
@@ -611,6 +654,16 @@ def v_sandbox(ctx, siblings):
               **p} for p in profiles[:9]], "Emulated sandbox profiles", "Click a profile for the underlying log evidence")
     r.timeline([{"time": f"step {i+1}", "title": s["title"], "body": f"{s['metric']} · {s['detail']}"}
                 for i, s in enumerate(SANDBOX_STEPS)], "Emulated detonation timeline")
+    r.table(["Profile (uid)", "Projected process", "Behavior", "Purpose of this process", "Technique / tactic", "Verdict"],
+            [[a["uid"], a["projected_process"], a["behavior"], a["purpose"],
+              f"{a['technique']} / {a['tactic']}", a["emulated_verdict"]] for a in process_analysis],
+            "Per-process purpose analysis",
+            f"Every projected process across {len(profiles)} profiles is explained; no process was actually launched")
+    r.note("REAL SANDBOX CONFIRMATION (not performed here): " + " · ".join(REAL_SANDBOX_REQUIREMENTS),
+           "amber", "What an isolated real sandbox would have to confirm")
+    r.table(["#", "Real sandbox requirement"],
+            [[i, text] for i, text in enumerate(REAL_SANDBOX_REQUIREMENTS, 1)],
+            "Real detonation checklist", "Conditions required before any projected verdict becomes observed telemetry")
     r.table(["Binary profile (uid)", "Inferred type", "Technique", "Verdict", "Internet reference IDs"],
             [[p["uid"], p["inferred_type"], p["technique"], p["emulated_verdict"], ", ".join(p["references"])]
              for p in profiles], "Per-binary internet citations",
@@ -619,6 +672,8 @@ def v_sandbox(ctx, siblings):
                  "CISA isolated-network malware analysis and quarantine guidance, NIST SP 800-83, and ATT&CK artifact/technique pages")
     r.checks([{"status": "0", "text": "binaries executed, samples downloaded or commands run"},
               {"status": "OK", "text": f"{len(profiles)} profiles built from existing log rows only"},
+              {"status": "OK", "text": f"{len(process_analysis)} projected processes each have an explained purpose"},
+              {"status": "WARN", "text": "No real detonation was performed; this report is not observed sandbox telemetry"},
               {"status": "WARN", "text": f"{len(suspicious)} suspicious profiles should be confirmed in an isolated real sandbox"},
               {"status": "OK", "text": "No credentials or executable code are emitted; command detail in log evidence is redacted"}],
              "Sandbox checkup")

@@ -412,7 +412,7 @@ Effects can be toggled off and `prefers-reduced-motion` is honored.
 | `log-ai-security-analysis` | `results/log-ai-security-analysis.html` | Deterministic clustering, explainable risk scoring, machine-speed signal families, AI/LLM threat-surface mapping (no model calls) |
 | `log-false-positive-checkup` | `results/log-false-positive-checkup.html` | Confusion matrix, precision/recall/F1, benign-reason coverage, ruling rationales |
 | `log-hourly-high-relevance` | `results/log-hourly-high-relevance.html` | Weighted hourly relevance gate, per-hour analysis flows, `FREQ=HOURLY` specs in `results/hourly_task_prompts.json` |
-| `log-sandbox-binary-analysis` | `results/log-sandbox-binary-analysis.html` | Evidence-only emulation of a sandbox run; **no binary, sample or command is executed** |
+| `log-sandbox-binary-analysis` | `results/log-sandbox-binary-analysis.html` | Evidence-only emulation of a sandbox run with a per-process purpose analysis and a real detonation checklist; **no binary, sample or command is executed** |
 | `log-attack-path-graph` | `results/log-attack-path-graph.html` | Weighted source→host→identity→technique graph and top paths |
 | `log-identity-risk-matrix` | `results/log-identity-risk-matrix.html` | User × host heatmap, rankings and tactic radar |
 | `log-egress-volume-flow` | `results/log-egress-volume-flow.html` | Proportional connector→scenario→destination volume ribbons |
