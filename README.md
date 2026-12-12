@@ -695,7 +695,15 @@ the API is unavailable from this host, the connector reports
 cached refresh token currently returns `invalid_grant` from Google (recorded as
 `oauth_error` in the Integrations view with a re-authorization remediation), so
 live Gmail ingestion stays disabled until the cached Google OAuth connector is
-re-authorized; no credential values are ever logged or printed.
+re-authorized; no credential values are ever logged or printed. To renew it, run
+`python3 scripts/gmail_reauth.py` and open the printed
+`http://127.0.0.1:8791/start` link in a browser signed in to the Google account.
+The helper runs a loopback OAuth redirect server, exchanges the authorization
+code with the cached client credentials, writes the renewed token file back with
+mode 600 and prints only status fields. Then call
+`POST /api/integrations/gmail/sync` again. The cached OAuth client is a
+Testing-mode app with a short-lived refresh token, so renewal may be needed
+periodically.
 
 **WorkBuddy MCP bridge.** `/mcp` implements JSON-RPC `initialize`, `tools/list`
 and `tools/call`, exposing `siem_search_logs`, `siem_log_analytics`,
