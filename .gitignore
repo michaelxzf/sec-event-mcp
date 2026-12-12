@@ -16,4 +16,5 @@ results/*.jsonl
 results/*.html
 results/*.md
 results/*.pptx
+results/real_sandbox/
 !.gitkeep

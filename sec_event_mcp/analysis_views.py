@@ -2,7 +2,8 @@
 
 Computed only from the local event dataset and the regenerated flow outputs.
 No model calls, no network access, no execution of binaries or samples: the
-sandbox view is an evidence-based emulation of what a detonation would show.
+sandbox view is evidence-based emulation unless validated telemetry from an
+external isolated sandbox is supplied under results/real_sandbox/.
 """
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ import re
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 
-from . import logflow, threat_refs
+from . import logflow, real_sandbox, threat_refs
 from .html_report import RESULTS, Report
 
 REFS = threat_refs
@@ -626,8 +627,12 @@ def v_sandbox(ctx, siblings):
                "disclaimer": "Projected behaviors are derived from scenario/action/technique fields only; they are not observed sandbox telemetry.",
                "process_purpose_analysis": process_analysis,
                "real_sandbox_requirements": REAL_SANDBOX_REQUIREMENTS,
+               "observed_telemetry": None,
                "real_detonation_performed": False,
                "reference_data": "config/threat_references.json · verified with WebSearch/WebFetch on 2026-12-12"}
+    observed = real_sandbox.load_observed()
+    payload["observed_telemetry"] = observed
+    payload["real_detonation_performed"] = observed["enabled"]
     refs = _refs(*(REFS.for_artifact(t) for t in types), REFS.for_risk("sandbox"),
                  REFS.for_risk("malware"), limit=14)
     payload["references"] = _ids(refs)
@@ -637,8 +642,9 @@ def v_sandbox(ctx, siblings):
                (len(suspicious), "suspicious", "needs real sandbox"),
                (len(types), "inferred types", "from message text"),
                (0, "binaries executed", "evidence-only emulation"),
+               (observed["process_count"], "observed processes", "external isolated sandbox" if observed["enabled"] else "no telemetry supplied"),
                (len(refs), "internet refs", "per binary profile")],
-              badges=[("EMULATED · NO EXECUTION", "a")])
+              badges=[("REAL TELEMETRY INGESTED", "v") if observed["enabled"] else ("EMULATED · NO EXECUTION", "a")])
     r.flow(SANDBOX_STEPS, "Emulated sandbox run", "Each step is a projection from log fields, not telemetry from a detonation")
     r.note("SAFETY: this is a log-evidence emulation. No binary or sample was fetched, written, or executed; no command "
            "was run. Projected process, network and filesystem behaviors are derived from scenario, action and technique "
@@ -664,6 +670,24 @@ def v_sandbox(ctx, siblings):
     r.table(["#", "Real sandbox requirement"],
             [[i, text] for i, text in enumerate(REAL_SANDBOX_REQUIREMENTS, 1)],
             "Real detonation checklist", "Conditions required before any projected verdict becomes observed telemetry")
+    if observed["enabled"]:
+        r.note(f"REAL SANDBOX TELEMETRY: {len(observed['runs'])} attested run(s) ingested from "
+               f"{observed['directory']}. This module only reads the JSON files; the detonation was "
+               "performed in the external isolated sandbox, never on this host.", "", "Observed detonation")
+        r.table(["Sandbox", "Sample SHA-256", "Observed process", "Purpose of this process", "Technique", "Verdict"],
+                [[run["sandbox"], run["sample_sha256"][:16] + "…", p["name"], p["purpose"],
+                  p["technique"], run["verdict"]]
+                 for run in observed["runs"] for p in run["processes"]],
+                "Observed process telemetry", "Real processes with an explained purpose, from an attested isolated sandbox")
+        r.checks([{"status": "OK", "text": f"{observed['process_count']} observed processes ingested from {len(observed['runs'])} attested run(s)"},
+                  {"status": "OK", "text": "Isolation attestation verified for every ingested run"}] +
+                 ([{"status": "WARN", "text": f"{len(observed['rejected'])} telemetry file(s) rejected: " + "; ".join(observed["rejected"][:3])}
+                   ] if observed["rejected"] else []),
+                 "Real sandbox ingestion checkup")
+    else:
+        r.note("NO REAL TELEMETRY: " + "; ".join(observed["rejected"][:3]) +
+               ". Supply attested sandbox JSON under results/real_sandbox/ to replace projections with observed processes.",
+               "amber", "Real sandbox ingestion status")
     r.table(["Binary profile (uid)", "Inferred type", "Technique", "Verdict", "Internet reference IDs"],
             [[p["uid"], p["inferred_type"], p["technique"], p["emulated_verdict"], ", ".join(p["references"])]
              for p in profiles], "Per-binary internet citations",
@@ -673,7 +697,9 @@ def v_sandbox(ctx, siblings):
     r.checks([{"status": "0", "text": "binaries executed, samples downloaded or commands run"},
               {"status": "OK", "text": f"{len(profiles)} profiles built from existing log rows only"},
               {"status": "OK", "text": f"{len(process_analysis)} projected processes each have an explained purpose"},
-              {"status": "WARN", "text": "No real detonation was performed; this report is not observed sandbox telemetry"},
+              ({"status": "OK", "text": f"{observed['process_count']} observed processes from an attested real sandbox replace projections where available"}
+               if observed["enabled"] else
+               {"status": "WARN", "text": "No real detonation was performed; this report is not observed sandbox telemetry"}),
               {"status": "WARN", "text": f"{len(suspicious)} suspicious profiles should be confirmed in an isolated real sandbox"},
               {"status": "OK", "text": "No credentials or executable code are emitted; command detail in log evidence is redacted"}],
              "Sandbox checkup")

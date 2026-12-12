@@ -412,7 +412,7 @@ Effects can be toggled off and `prefers-reduced-motion` is honored.
 | `log-ai-security-analysis` | `results/log-ai-security-analysis.html` | Deterministic clustering, explainable risk scoring, machine-speed signal families, AI/LLM threat-surface mapping (no model calls) |
 | `log-false-positive-checkup` | `results/log-false-positive-checkup.html` | Confusion matrix, precision/recall/F1, benign-reason coverage, ruling rationales |
 | `log-hourly-high-relevance` | `results/log-hourly-high-relevance.html` | Weighted hourly relevance gate, per-hour analysis flows, `FREQ=HOURLY` specs in `results/hourly_task_prompts.json` |
-| `log-sandbox-binary-analysis` | `results/log-sandbox-binary-analysis.html` | Evidence-only emulation of a sandbox run with a per-process purpose analysis and a real detonation checklist; **no binary, sample or command is executed** |
+| `log-sandbox-binary-analysis` | `results/log-sandbox-binary-analysis.html` | Evidence-only emulation of a sandbox run with a per-process purpose analysis, a real detonation checklist and opt-in ingestion of observed telemetry from an external isolated sandbox; **no binary, sample or command is executed by this project** |
 | `log-attack-path-graph` | `results/log-attack-path-graph.html` | Weighted source→host→identity→technique graph and top paths |
 | `log-identity-risk-matrix` | `results/log-identity-risk-matrix.html` | User × host heatmap, rankings and tactic radar |
 | `log-egress-volume-flow` | `results/log-egress-volume-flow.html` | Proportional connector→scenario→destination volume ribbons |
@@ -478,6 +478,40 @@ links open only when the user clicks them; reference data is context for
 interpretation and never alters the deterministic scores computed from local
 logs. To refresh a source, update its URL, title, summary and `retrieved_at`, then
 rerun `python3 scripts/regenerate_all.py`.
+
+### Real sandbox telemetry (opt-in, no local execution)
+
+`sec_event_mcp/real_sandbox.py` reads **observed** detonation telemetry produced
+by an external isolated sandbox; it never launches a process, fetches a sample
+or opens a connection. Drop attested JSON files into `results/real_sandbox/`
+(gitignored) and rerun `python3 scripts/regenerate_all.py`. Each file needs
+`sandbox`, `sample_sha256` (a real 64-hex artifact hash), `observed_at`,
+`verdict`, an `isolation` object with `isolated_network`, `disposable_snapshot`,
+`controlled_egress` and `no_production_credentials` all true, and a non-empty
+`processes` list where every entry has `name` and `purpose`:
+
+```json
+{
+  "sandbox": "isolated-snapshot-vm",
+  "sample_sha256": "<64-hex artifact hash>",
+  "observed_at": "2026-12-12T21:00:00+08:00",
+  "verdict": "suspicious",
+  "isolation": {"isolated_network": true, "disposable_snapshot": true,
+                "controlled_egress": true, "no_production_credentials": true},
+  "processes": [
+    {"name": "bash", "pid": 4210, "parent": "nginx", "purpose": "Spawn an interactive shell",
+     "technique": "T1059.004", "command_line": "not recorded"}
+  ]
+}
+```
+
+Files without the isolation attestation, a real hash or process telemetry are
+rejected with a visible reason. When valid runs exist, the sandbox report shows
+an "Observed process telemetry" table, a `REAL TELEMETRY INGESTED` badge and
+`real_detonation_performed: true` in `results/log_sandbox_binary_analysis.json`;
+otherwise it stays in emulation mode with the real detonation checklist. Supply
+only genuine telemetry from your own isolated sandbox — no sample is ever
+executed by this project.
 
 ## Export / log downloads
 
