@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from collections import Counter
 
-from . import analysis_views, logflow
+from . import analysis_views, logflow, threat_refs
 from .html_report import RESULTS, Report, gallery, num
 
 ROOT = RESULTS.parent
@@ -110,6 +110,8 @@ def build_stage(skill: str, ctx: dict, all_entries: list[dict]) -> Report:
     r.note(f"Stage {spec['order']} of 10. Regenerate with `python3 .workbuddy/skills/{skill}/scripts/"
            f"{'draw_flow.py' if stage == 'flow_diagram' else 'run_stage.py'}`. "
            "All numbers come from the local dataset and sec_event_mcp/logflow.py; no credentials are printed.")
+    r.references(threat_refs.for_stage(stage), "Internet reference data",
+                 "Verified public references for this stage; links open the original external pages")
     r.json(payload or out, "Full stage output")
     return r
 
@@ -334,6 +336,8 @@ def build_expert(skill: str, ctx: dict, all_entries: list[dict]) -> Report:
         r.note("UI telemetry is stored locally in data/ui_interactions.jsonl and streamed to CLS as event_type "
                "ui_interaction. Query it with the cls-ui-telemetry skill; no credentials are printed.")
         r.json({"rows": ui, "actions": dict(actions), "views": dict(views)})
+    r.references(threat_refs.for_expert(skill), "Internet reference data",
+                 "Verified public references for this expert skill; links open the original external pages")
     return r
 
 

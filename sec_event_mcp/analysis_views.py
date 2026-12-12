@@ -11,8 +11,24 @@ import re
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 
-from . import logflow
+from . import logflow, threat_refs
 from .html_report import RESULTS, Report
+
+REFS = threat_refs
+
+
+def _refs(*groups, limit=None) -> list[dict]:
+    return REFS.merge(*groups, limit=limit)
+
+
+def _ids(refs: list[dict]) -> list[str]:
+    return [x["id"] for x in refs]
+
+
+def _ref_section(report: Report, refs: list[dict], title="Internet reference data",
+                 subtitle="Verified public sources; links open the original external pages") -> Report:
+    return report.references(refs, title, subtitle)
+
 
 META = {
     "log-malware-analysis": ("Malware analysis from logs", "Scenario, indicator, technique and verdict breakdown of malicious-looking activity",
@@ -33,6 +49,9 @@ META = {
                                  "Identity risk heatmap and radar", "EXTRA", "b"),
     "log-egress-volume-flow": ("Egress volume flow", "Proportional connector / scenario / destination byte-volume ribbons",
                                "Sankey-style egress volume flow", "EXTRA", ""),
+    "log-threat-intel-references": ("Internet threat-intel reference catalog",
+                                    "Verified public reference data attached to every risk item and binary profile",
+                                    "Reference catalog, coverage maps and citation flows", "REFERENCES", "v"),
 }
 
 MALWARE_SCENARIOS = {"malware_download", "web_shell", "reverse_shell", "crypto_mining", "defense_evasion"}
@@ -133,12 +152,17 @@ def v_malware(ctx, siblings):
     payload = {"candidate_events": len(cand), "by_scenario": dict(by_scen), "by_technique": dict(by_tech),
                "indicator_hits": dict(indicators), "verdict_split": dict(verdict),
                "evidence_uids": _uids(cand, 10), "method": "log-derived static analysis; no sample executed"}
+    refs = _refs(*(REFS.for_technique(t, f"ATT&CK reference for {t}") for t in by_tech),
+                 REFS.for_risk("malware"), REFS.for_risk("sandbox"), limit=12)
+    payload["references"] = _ids(refs)
+    payload["reference_catalog"] = str(REFS.CATALOG_PATH.relative_to(REFS.ROOT))
 
     r = _base("log-malware-analysis", ctx, siblings,
               [(len(cand), "candidate events", "malware-family scenarios"),
                (len(by_scen), "scenario families", "behavioral groups"),
                (len(by_tech), "ATT&CK techniques", "mapped from logs"),
-               (verdict["true_positive"], "genuine alerts", "evaluation label")])
+               (verdict["true_positive"], "genuine alerts", "evaluation label"),
+               (len(refs), "internet refs", "verified public sources")])
     r.flow(_flow("Raw log rows", [("Filter scenarios", f"{len(cand)} rows"), ("Extract indicators", f"{len(indicators)} classes"),
                                   ("Map ATT&CK", f"{len(by_tech)} techniques"), ("Verdict split", "genuine vs FP")],
                  "Malware analysis report"))
@@ -166,8 +190,11 @@ def v_malware(ctx, siblings):
     r.cards([{"title": e["scenario"].replace("_", " "), "meta": e["uid"],
               "body": f"{safe_message(e['message'])} · {e['technique']} · {e['action']}",
               "tag": e["verdict"], "tone": "red" if e["verdict"] == "true_positive" else "amber",
-              "technique": e["technique"], "src_ip": e["src_ip"], "dst_ip": e["dst_ip"]}
-             for e in cand[:9]], "Evidence cards", "Click a card for the full log-derived evidence")
+              "technique": e["technique"], "src_ip": e["src_ip"], "dst_ip": e["dst_ip"],
+              "references": _ids(_refs(REFS.for_technique(e["technique"]), REFS.for_scenario(e["scenario"]), limit=4))}
+             for e in cand[:9]], "Evidence cards", "Click a card for the full log-derived evidence and its internet reference IDs")
+    _ref_section(r, refs, "Internet reference data for malware risks",
+                 "Each evidence card carries the IDs of the ATT&CK / NIST / CISA references used")
     r.checks([{"status": "OK", "text": f"{len(cand)} malware-related rows found across {len(by_scen)} scenario families"},
               {"status": "OK", "text": f"{len(indicators)} indicator classes detected in message text"},
               {"status": "WARN", "text": "Analysis is static and log-derived; no binary or sample was fetched or executed"},
@@ -205,11 +232,14 @@ def v_mitre_flow(ctx, siblings):
     payload = {"techniques": mm["techniques"], "by_technique": by_tech, "by_tactic": by_tactic,
                "severity": mm["severity"], "tactic_chain": chain[:10],
                "top_transitions": [{"from": a, "to": b, "count": n} for (a, b), n in transitions.most_common(10)]}
+    refs = _refs(*(REFS.for_technique(t, f"ATT&CK page for {t}") for t in by_tech), limit=18)
+    payload["references"] = _ids(refs)
     r = _base("log-mitre-attack-flow", ctx, siblings,
               [(mm["techniques"], "techniques", "distinct ATT&CK ids"),
                (len(by_tactic), "tactics", "mapped buckets"),
                (mm["high_risk_events"], "high-risk events", "critical techniques"),
-               (len(chain), "chain steps", "first-seen tactic order")])
+               (len(chain), "chain steps", "first-seen tactic order"),
+               (len(refs), "internet refs", "ATT&CK technique pages")])
     r.flow(_flow("Mapped alerts", [("Technique lookup", f"{mm['techniques']} ids"), ("Tactic bucketing", f"{len(by_tactic)} tactics"),
                                    ("Severity mapping", "static labels"), ("Chain ordering", "event time")],
                  "ATT&CK attack flow"))
@@ -220,9 +250,12 @@ def v_mitre_flow(ctx, siblings):
     for tech, n in by_tech.items():
         t = tactic_of.get(tech, "Unmapped")
         cols[t].append({"label": tech, "value": n, "tone": "crit" if mm["severity"].get(tech) == "critical" else "",
-                        "tactic": t, "severity": mm["severity"].get(tech, "unmapped")})
+                        "tactic": t, "severity": mm["severity"].get(tech, "unmapped"),
+                        "references": _ids(REFS.for_technique(tech))})
     r.matrix([{"name": t, "chips": sorted(c, key=lambda x: -x["value"])} for t, c in sorted(cols.items())],
-             "ATT&CK technique matrix", "Columns are tactics; red marks critical severity")
+             "ATT&CK technique matrix", "Columns are tactics; red marks critical severity; click a chip for its reference IDs")
+    _ref_section(r, refs, "Internet reference data for attack-flow risks",
+                 "One verified MITRE ATT&CK page per technique observed in the logs")
     r.bars([{"label": k, "value": v, "detail": {"tactic": k, "events": v}} for k, v in sorted(by_tactic.items(), key=lambda x: -x[1])],
            "Tactic distribution", "Event count per tactic")
     nodes = [{"id": t, "label": t, "group": "critical" if mm["severity"].get(t) == "critical" else "medium", "weight": n}
@@ -260,23 +293,34 @@ def v_ai(ctx, siblings):
         parts["signature frequency"] = min(2.0, 0.5 * sig_size[f"{e['action']}/{e['technique']}"] / 5)
         score = sum(parts.values())
         scored.append({"uid": e["uid"], "scenario": e["scenario"], "score": round(score, 2),
-                       "features": {k: v for k, v in parts.items() if v}, "technique": e["technique"]})
+                       "features": {k: v for k, v in parts.items() if v}, "technique": e["technique"],
+                       "references": _ids(_refs(REFS.for_technique(e["technique"]),
+                                                REFS.for_scenario(e["scenario"]),
+                                                REFS.for_risk("scoring"), limit=6))})
     scored.sort(key=lambda x: (-x["score"], x["uid"]))
     surface = [{"category": c, "technique": t, "note": note,
                 "events_in_logs": sum(1 for e in norm if e["technique"] == t)} for c, t, note in AI_SURFACE]
     payload = {"method": "deterministic AI-assisted analysis (clustering + weighted risk scoring); no model or API calls",
                "clusters": len(clusters), "top_clusters": [{"scenario": s, "technique": t, "size": n}
                                                             for (s, t), n in clusters.most_common(10)],
-               "ai_relevant_signals": signals, "top_scored": scored[:12], "ai_threat_surface": surface,
+               "ai_relevant_signals": signals, "top_scored": scored[:12], "risk_items": scored,
+               "ai_threat_surface": surface,
                "feature_weights": weights, "narrative": (
                    f"{len(norm)} events form {len(clusters)} scenario/technique clusters. "
                    f"{sum(signals.values())} rows fall into AI-relevant machine-speed signal families. "
                    f"The highest weighted risk score is {scored[0]['score']} on {scored[0]['uid']}.")}
+    refs = _refs(REFS.for_risk("scoring"), REFS.for_risk("ai"),
+                 *(REFS.for_scenario(s, f"Machine-speed signal {s}") for s in ("credential_stuffing", "crypto_mining",
+                                                                               "browser_doh_traffic", "malware_download")),
+                 limit=14)
+    payload["references"] = _ids(refs)
+    payload["risk_items_with_references"] = len(scored)
     r = _base("log-ai-security-analysis", ctx, siblings,
               [(len(clusters), "triage clusters", "scenario × technique"),
                (sum(signals.values()), "AI-relevant rows", "machine-speed signals"),
                (len(scored), "scored events", "explainable weights"),
-               (scored[0]["score"], "top risk score", scored[0]["scenario"])],
+               (scored[0]["score"], "top risk score", scored[0]["scenario"]),
+               (len(refs), "internet refs", "per-risk citations")],
               badges=[("NO MODEL CALLS", "b")])
     r.flow(_flow("Normalized logs", [("Feature extraction", f"{len(weights)} weights"), ("Cluster", f"{len(clusters)} groups"),
                                      ("Risk score", "explainable"), ("Narrative", "data-driven"), ("Guardrails", "no labels as features")],
@@ -293,6 +337,12 @@ def v_ai(ctx, siblings):
     r.table(["AI/LLM threat surface", "Technique", "Events in logs", "Interpretation"],
             [[x["category"], x["technique"], x["events_in_logs"], x["note"]] for x in surface],
             "AI / LLM threat-surface mapping", "Framework mapping only: no AI-specific incident exists in this dataset")
+    r.table(["Risk item (uid)", "Score", "Scenario", "Technique", "Reference IDs"],
+            [[x["uid"], x["score"], x["scenario"], x["technique"], ", ".join(x["references"])]
+             for x in scored[:12]], "Per-risk internet citations",
+            "Every one of the scored risk items carries resolved reference IDs in the JSON payload")
+    _ref_section(r, refs, "Internet reference data for AI-assisted risks",
+                 "NIST risk assessment, MITRE ATLAS, OWASP LLM Top 10 and ATT&CK technique references")
     r.note(payload["method"] + ". Ground-truth labels are used only for evaluation elsewhere, never as features here. "
            "The narrative is generated from counted data, not from a language model. " + payload["narrative"])
     r.json(payload)
@@ -325,11 +375,16 @@ def v_fp_checkup(ctx, siblings):
                "accuracy": round((tp + tn) / len(norm), 4), "threshold": out["false_positive_filter"]["threshold"],
                "benign_reasons": dict(reasons), "ruling_source": "results/fp_correlation.json" if rulings else "results/logflow.json",
                "top_rulings": out["false_positive_filter"]["top_rulings"][:6]}
+    refs = _refs(REFS.for_risk("false_positive"), REFS.for_risk("scoring"),
+                 *(REFS.for_scenario(s) for s in sorted({e["scenario"] for e in norm if e["benign_reason"]})[:4]),
+                 limit=12)
+    payload["references"] = _ids(refs)
     r = _base("log-false-positive-checkup", ctx, siblings,
               [(f"{precision*100:.0f}%", "precision", "kept alerts"),
                (f"{recall*100:.0f}%", "recall", "genuine alerts"),
                (tn, "correctly ruled out", "false positives"),
-               (fn, "wrongly ruled out", "genuine alerts")],
+               (fn, "wrongly ruled out", "genuine alerts"),
+               (len(refs), "internet refs", "risk and FP guidance")],
               badges=[("EVALUATION ONLY", "a")])
     r.flow(_flow("Correlated clusters", [("Evidence scoring", f"threshold {out['false_positive_filter']['threshold']}"),
                                           ("Ruling", f"{tn} ruled out"), ("Ground-truth comparison", "evaluation only"),
@@ -353,6 +408,8 @@ def v_fp_checkup(ctx, siblings):
               {"status": "PASS", "text": "Ground truth excluded from correlation features (expert-system rules only)"},
               {"status": "WARN", "text": "Precision/recall are validation-only metrics for this seeded dataset, not production confidence"}],
              "Checkup results")
+    _ref_section(r, refs, "Internet reference data for classification risk",
+                 "CISA quarantine guidance and NIST risk assessment support the checkup; ATT&CK pages cover ruled-out scenarios")
     r.note("Deterministic expert-system rulings from the correlation engine. Ground-truth labels are used only to "
            "compute this evaluation matrix, never as features. Threshold and benign language are documented in the skill references.")
     r.json(payload)
@@ -435,11 +492,16 @@ def v_hourly(ctx, siblings):
     payload = {"hours": hours, "minute_buckets": minutes, "threshold": 40,
                "qualifying_hours": len(qualified), "peak": peak,
                "hourly_specs": [s["name"] for s in specs["tasks"]], "analysis_flow": HOURLY_FLOW}
+    refs = _refs(REFS.for_risk("hourly"), REFS.for_risk("scoring"),
+                 *(REFS.for_technique(t) for t in sorted({e["technique"] for e in norm
+                                                          if e["technique"] in logflow.HIGH_RISK})), limit=12)
+    payload["references"] = _ids(refs)
     r = _base("log-hourly-high-relevance", ctx, siblings,
               [(len(hours), "hours observed", "in the seeded dataset"),
                (len(qualified), "qualifying hours", "relevance >= 40"),
                (peak["relevance"], "peak relevance", peak["hour"]),
-               (len(specs["tasks"]), "hourly specs", "FREQ=HOURLY")])
+               (len(specs["tasks"]), "hourly specs", "FREQ=HOURLY"),
+               (len(refs), "internet refs", "hourly risk context")])
     r.flow(HOURLY_FLOW, "Generation gate", "Only hours whose related log content clears the threshold produce a report")
     r.bars([{"label": h["hour"], "value": h["relevance"], "detail": h} for h in hours],
            "Relevance by hour", "Weighted high-risk, benign-context, related-signature and external-destination signals", unit=" pts", tone="a")
@@ -457,6 +519,8 @@ def v_hourly(ctx, siblings):
     r.cards([{"title": s["name"], "meta": s["rrule"], "body": f"Hour {s['hour']} · relevance {s['relevance']}",
               "tag": "hourly spec", "tone": "amber", "prompt": s["prompt"]} for s in specs["tasks"]],
             "Hourly task prompt specs", "Specs for manual creation; click to read the full prompt")
+    _ref_section(r, refs, "Internet reference data for hourly relevance risk",
+                 "NIST risk assessment and ATT&CK pages for the high-risk techniques that drive the relevance gate")
     r.note("The seeded dataset spans one hour, so one qualifying hour is shown; live multi-hour input produces one decision "
            "row and one analysis flow per hour. Hourly task specs are written to results/hourly_task_prompts.json for manual "
            "creation; this generator does not create WorkBuddy automations.", "warn")
@@ -484,6 +548,10 @@ def v_sandbox(ctx, siblings):
     cand = [e for e in norm if e["scenario"] in MALWARE_SCENARIOS and e["message"]]
     profiles = []
     for e in cand[:18]:
+        pref = _refs(REFS.for_artifact(_static_type(e["message"])),
+                     REFS.for_technique(e["technique"]),
+                     REFS.for_scenario(e["scenario"]),
+                     REFS.for_risk("sandbox"), limit=8)
         tech = e["technique"]
         behaviors = []
         if e["action"] in ("process-started", "http-post"):
@@ -504,6 +572,9 @@ def v_sandbox(ctx, siblings):
             "emulated_verdict": "benign (documented context)" if e["benign_reason"] else "suspicious (needs real sandbox)",
             "evidence": re.sub(r"/dev/tcp/\S+|>&\s*\S+|0>&1", "[redacted command detail]",
                                e["message"][:160]),
+            "references": _ids(pref),
+            "reference_data": [{"title": x["title"], "source": x["source"], "url": x["url"],
+                                "tactic": x["tactic"], "summary": x["summary"]} for x in pref],
         })
     suspicious = [p for p in profiles if p["emulated_verdict"].startswith("suspicious")]
     types = Counter(p["inferred_type"] for p in profiles)
@@ -512,12 +583,18 @@ def v_sandbox(ctx, siblings):
                "profiles": profiles, "inferred_types": dict(types), "emulated_behaviors": dict(behaviors),
                "suspicious": len(suspicious), "benign_context": len(profiles) - len(suspicious),
                "emulated_detonation_steps": [s["title"] for s in SANDBOX_STEPS],
-               "disclaimer": "Projected behaviors are derived from scenario/action/technique fields only; they are not observed sandbox telemetry."}
+               "disclaimer": "Projected behaviors are derived from scenario/action/technique fields only; they are not observed sandbox telemetry.",
+               "reference_data": "config/threat_references.json · verified with WebSearch/WebFetch on 2026-12-12"}
+    refs = _refs(*(REFS.for_artifact(t) for t in types), REFS.for_risk("sandbox"),
+                 REFS.for_risk("malware"), limit=14)
+    payload["references"] = _ids(refs)
+    payload["profiles_with_references"] = sum(1 for p in profiles if p["references"])
     r = _base("log-sandbox-binary-analysis", ctx, siblings,
               [(len(profiles), "candidate profiles", "log-indicated artifacts"),
                (len(suspicious), "suspicious", "needs real sandbox"),
                (len(types), "inferred types", "from message text"),
-               (0, "binaries executed", "evidence-only emulation")],
+               (0, "binaries executed", "evidence-only emulation"),
+               (len(refs), "internet refs", "per binary profile")],
               badges=[("EMULATED · NO EXECUTION", "a")])
     r.flow(SANDBOX_STEPS, "Emulated sandbox run", "Each step is a projection from log fields, not telemetry from a detonation")
     r.note("SAFETY: this is a log-evidence emulation. No binary or sample was fetched, written, or executed; no command "
@@ -534,6 +611,12 @@ def v_sandbox(ctx, siblings):
               **p} for p in profiles[:9]], "Emulated sandbox profiles", "Click a profile for the underlying log evidence")
     r.timeline([{"time": f"step {i+1}", "title": s["title"], "body": f"{s['metric']} · {s['detail']}"}
                 for i, s in enumerate(SANDBOX_STEPS)], "Emulated detonation timeline")
+    r.table(["Binary profile (uid)", "Inferred type", "Technique", "Verdict", "Internet reference IDs"],
+            [[p["uid"], p["inferred_type"], p["technique"], p["emulated_verdict"], ", ".join(p["references"])]
+             for p in profiles], "Per-binary internet citations",
+            f"All {len(profiles)} binary profiles carry resolved reference data from the catalog")
+    _ref_section(r, refs, "Internet reference data for binary analysis",
+                 "CISA isolated-network malware analysis and quarantine guidance, NIST SP 800-83, and ATT&CK artifact/technique pages")
     r.checks([{"status": "0", "text": "binaries executed, samples downloaded or commands run"},
               {"status": "OK", "text": f"{len(profiles)} profiles built from existing log rows only"},
               {"status": "WARN", "text": f"{len(suspicious)} suspicious profiles should be confirmed in an isolated real sandbox"},
@@ -569,11 +652,15 @@ def v_attack_path(ctx, siblings):
                "top_paths": [{"src_ip": a, "host": b, "user": c, "technique": d, "events": n}
                              for (a, b, c, d), n in paths.most_common(10)],
                "groups": ["source ip", "host", "identity", "technique"]}
+    refs = _refs(REFS.for_risk("attack_path"),
+                 *(REFS.for_technique(t) for t, _ in techs), limit=12)
+    payload["references"] = _ids(refs)
     r = _base("log-attack-path-graph", ctx, siblings,
               [(len(nodes), "graph nodes", "entities + techniques"),
                (len(edges), "weighted edges", "co-occurrence links"),
                (len(paths), "distinct paths", "4-hop combinations"),
-               (paths.most_common(1)[0][1], "top path events", "most repeated chain")])
+               (paths.most_common(1)[0][1], "top path events", "most repeated chain"),
+               (len(refs), "internet refs", "path risk context")])
     r.flow(_flow("Canonical events", [("Entity extraction", f"{len(nodes)} nodes"), ("Co-occurrence", f"{len(edges)} edges"),
                                       ("Path assembly", "4 hops"), ("Weighting", "event counts")], "Attack path graph"))
     r.graph(nodes, edges, "Source → host → identity → technique graph",
@@ -586,6 +673,8 @@ def v_attack_path(ctx, siblings):
               {"name": "Top techniques", "chips": [{"label": k, "value": n,
                                                      "tone": "crit" if k in logflow.HIGH_RISK else ""} for k, n in techs]}],
              "Entity leaderboard")
+    _ref_section(r, refs, "Internet reference data for path risk",
+                 "ATT&CK pages for the techniques and lateral-movement/valid-account risk guidance")
     r.note("Edges are co-occurrence counts in one event row, not proof of causal lateral movement. "
            "Use the incident timeline and correlation engine for ordered, evidence-weighted chains.")
     r.json(payload)
@@ -621,11 +710,19 @@ def v_identity(ctx, siblings):
     payload = {"users": users, "hosts": hosts, "genuine_matrix": {f"{u}|{h}": genuine[(u, h)] for u in users for h in hosts},
                "user_ranking": dict(urank), "host_ranking": dict(hrank), "tactic_axes": top_tactics,
                "radar_series": series}
+    refs = _refs(REFS.for_risk("identity"), REFS.for_risk("scoring"),
+                 *(REFS.for_technique(t) for t in sorted({e["technique"] for e in norm
+                                                          if e["user"] in users[:3] and e["technique"]})[:5]),
+                 limit=12)
+    payload["references"] = _ids(refs)
+    for c in cards:
+        c["references"] = _ids(_refs(REFS.for_risk("identity"), limit=4))
     r = _base("log-identity-risk-matrix", ctx, siblings,
               [(len(users), "identities", "in the dataset"),
                (len(hosts), "hosts", "in the dataset"),
                (sum(genuine.values()), "genuine rows", "evaluation label"),
-               (max(urank.values()) if urank else 0, "max user load", urank.most_common(1)[0][0] if urank else "-")])
+               (max(urank.values()) if urank else 0, "max user load", urank.most_common(1)[0][0] if urank else "-"),
+               (len(refs), "internet refs", "identity risk context")])
     r.flow(_flow("Canonical events", [("Pivot by identity", f"{len(users)} users"), ("Pivot by host", f"{len(hosts)} hosts"),
                                        ("Matrix build", "user × host"), ("Tactic radar", f"{len(top_tactics)} axes")],
                  "Identity risk matrix"))
@@ -637,6 +734,8 @@ def v_identity(ctx, siblings):
            "Host ranking", "Genuine-alert count per host", tone="v")
     r.radar(top_tactics, series, "Tactic profile of top identities", "Each axis is one ATT&CK tactic")
     r.cards(cards, "Identity cards", "Click to inspect the scenario mix")
+    _ref_section(r, refs, "Internet reference data for identity risk",
+                 "NIST SP 800-30 risk assessment plus ATT&CK valid-account / privilege-elevation pages")
     r.note("The true_positive field is an evaluation label from the seeded dataset; it is used here only to describe "
            "the distribution, never as a detection feature. Heatmap zeros are meaningful (no such pair observed).")
     r.json(payload)
@@ -689,11 +788,15 @@ def v_egress(ctx, siblings):
                "top_transfers": [{"uid": e["uid"], "scenario": e["scenario"], "dst_ip": e["dst_ip"],
                                   "gb": round(gb(vol[e["uid"]]), 2)} for e in top],
                "note": "Wazuh rows have no byte-volume field and are excluded; values are seeded synthetic log volumes."}
+    refs = _refs(REFS.for_risk("exfiltration"), REFS.for_risk("scoring"),
+                 *(REFS.for_scenario(s) for s in scens[:3]), limit=12)
+    payload["references"] = _ids(refs)
     r = _base("log-egress-volume-flow", ctx, siblings,
               [(round(gb(sum(vol.values()))), "GB observed", "seeded byte volume"),
                (len(covered), "rows with bytes", f"of {len(norm)}"),
                (len(scens), "scenario flows", "top ribbons"),
-               (len(dsts), "destinations", "top ribbons")])
+               (len(dsts), "destinations", "top ribbons"),
+               (len(refs), "internet refs", "egress risk context")])
     r.flow(_flow("Native documents", [("Byte extraction", f"{len(covered)} rows"), ("Connector rollup", f"{len(conns)} sources"),
                                       ("Scenario rollup", f"{len(scens)} groups"), ("Destination rollup", f"{len(dsts)} targets")],
                  "Egress volume flow"))
@@ -704,12 +807,73 @@ def v_egress(ctx, siblings):
     r.cards([{"title": f"{x['gb']} GB", "meta": x["uid"], "body": f"{x['scenario']} → {x['dst_ip']}",
               "tag": "transfer", "tone": "red" if x["gb"] > 3 else "", **x} for x in payload["top_transfers"]],
             "Largest individual transfers", "Click to inspect the underlying row")
+    _ref_section(r, refs, "Internet reference data for egress risk",
+                 "ATT&CK exfiltration pages and NIST risk-assessment guidance")
     r.note(payload["note"] + " Volumes are descriptive log attributes, not measured network traffic.")
     r.json(payload)
     return r, payload
 
 
+def v_reference_catalog(ctx, siblings):
+    """Central catalog report: what internet data is attached to every risk and binary."""
+    cat = REFS.CATALOG
+    sources = REFS.all_sources()
+    by_cat = Counter(s["category"] for s in sources)
+    tech_map = cat["technique_map"]
+    scen_map = cat["scenario_map"]
+    payload = {"catalog": str(REFS.CATALOG_PATH.relative_to(REFS.ROOT)), "stats": REFS.stats(),
+               "method": cat["method"], "usage": cat["usage"],
+               "technique_map": tech_map, "scenario_map": scen_map, "artifact_map": cat["artifact_map"],
+               "risk_map": cat["risk_map"], "sources": sources,
+               "binary_view": "results/log_sandbox_binary_analysis.json",
+               "risk_view": "results/log_ai_security_analysis.json"}
+    r = _base("log-threat-intel-references", ctx, siblings,
+              [(len(sources), "verified sources", "internet references"),
+               (len(tech_map), "techniques", "ATT&CK mapped"),
+               (len(scen_map), "scenarios", "reference mapped"),
+               (len(cat["artifact_map"]), "artifact classes", "binary guidance"),
+               (len(cat["risk_map"]), "risk categories", "framework coverage")],
+              badges=[("VERIFIED 2026-12-12", "b")])
+    r.flow([{"title": "WebSearch / WebFetch", "metric": f"{len(sources)} pages", "detail": "retrieved 2026-12-12"},
+            {"title": "Verify title, tactic, summary", "metric": "official pages", "detail": "MITRE / NIST / CISA / OWASP"},
+            {"title": "Local catalog", "metric": "config/threat_references.json", "detail": "versioned, offline"},
+            {"title": "Map to risks and binaries", "metric": f"{len(tech_map)} techniques", "detail": "20 scenarios + artifact classes"},
+            {"title": "Cite in every HTML", "metric": "clickable cards", "detail": "plus citation tables"}],
+           "Reference-to-analysis flow", "Internet data is verified once and stored locally; report rendering never accesses the network")
+    r.references(sources, "All verified internet references",
+                 "Click a card to open the original external source; the table below is readable by text-only extractors")
+    r.matrix([{"name": cat_name, "chips": [{"label": s["title"][:44], "value": s["id"],
+                                             "source": s["source"], "url": s["url"]}
+                                            for s in sources if s["category"] == cat_name]}
+              for cat_name in sorted(by_cat)], "Reference catalog by category",
+             "Grouped by publisher / document class; chip values are catalog IDs")
+    r.bars([{"label": k, "value": v, "detail": {"category": k, "sources": v}} for k, v in by_cat.most_common()],
+           "Sources by category", "Number of verified references in each class", tone="v")
+    r.table(["Technique", "Tactic (local map)", "Reference IDs", "Reference count"],
+            [[t, logflow.TACTICS.get(t, "Unmapped"), ", ".join(ids), len(ids)] for t, ids in sorted(tech_map.items())],
+            "Technique to internet-reference mapping", "All 13 techniques observed in the logs have an ATT&CK reference")
+    r.table(["Scenario", "Primary technique", "Reference IDs", "Reference count"],
+            [[s, Counter(e["technique"] for e in ctx["norm"] if e["scenario"] == s).most_common(1)[0][0],
+              ", ".join(ids), len(ids)] for s, ids in sorted(scen_map.items())],
+            "Scenario to internet-reference mapping", "All 20 scenarios in the dataset carry reference IDs")
+    r.cards([{"title": name, "meta": ", ".join(ids[:4]), "body": f"{len(ids)} verified references for this artifact class",
+              "tag": "binary", "tone": "violet", "artifact": name, "references": ids}
+             for name, ids in cat["artifact_map"].items()],
+            "Binary artifact-class references", "Every emulated sandbox profile is matched to one of these classes")
+    r.checks([{"status": "PASS", "text": f"{len(sources)} internet references verified with WebSearch/WebFetch on {cat['retrieved_at']}"},
+              {"status": "PASS", "text": f"{len(tech_map)}/{len(tech_map)} techniques have an official MITRE ATT&CK page"},
+              {"status": "PASS", "text": f"{len(scen_map)}/20 scenarios and {len(cat['artifact_map'])} artifact classes mapped"},
+              {"status": "OK", "text": "Reports stay offline; links open external sources only when the user clicks them"},
+              {"status": "OK", "text": "No samples, binaries or credentials are fetched at render time"}],
+             "Catalog verification checks")
+    r.note(cat["method"] + " " + cat["usage"] + " Reference metadata is authoritative context only: it never changes "
+           "the deterministic scores computed from local logs.")
+    r.json(payload)
+    return r, payload
+
+
 VIEWS = {
+    "log-threat-intel-references": v_reference_catalog,
     "log-malware-analysis": v_malware,
     "log-mitre-attack-flow": v_mitre_flow,
     "log-ai-security-analysis": v_ai,

@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from sec_event_mcp import logflow, report_views  # noqa: E402
+from sec_event_mcp import logflow, report_views, threat_refs  # noqa: E402
 
 SKILLS = ROOT / ".workbuddy" / "skills"
 RESULTS = ROOT / "results"
@@ -66,7 +66,18 @@ def main() -> None:
     for name in installed:
         text = (RESULTS / f"{name}.html").read_text(encoding="utf-8")
         assert "<!DOCTYPE html>" in text and "Analysis flow" in text, f"{name}: missing flow/docs"
+        assert 'class="card ref"' in text and "https://" in text, f"{name}: missing internet references"
         assert not [t for t in BAD_TOKENS if t in text], f"{name}: placeholder token found"
+    risks = json.loads((RESULTS / "log_ai_security_analysis.json").read_text(encoding="utf-8"))
+    binaries = json.loads((RESULTS / "log_sandbox_binary_analysis.json").read_text(encoding="utf-8"))
+    cat = threat_refs.CATALOG
+    assert all(x["references"] for x in risks["risk_items"]), "risk items without internet references"
+    assert all(p["references"] and p["reference_data"] for p in binaries["profiles"]), \
+        "binary profiles without internet reference data"
+    assert len(cat["sources"]) == cat["source_count"]
+    assert all(ids for ids in cat["technique_map"].values()), "unmapped technique"
+    assert all(ids for ids in cat["scenario_map"].values()), "unmapped scenario"
+    print(f"  ok  {len(risks['risk_items'])} risk items and {len(binaries['profiles'])} binary profiles cited")
     assert (RESULTS / "gallery.html").exists()
     print(f"  ok  {len(installed)} installed skills / {len(installed)} HTML reports")
     print(f"gallery: {RESULTS / 'gallery.html'}")

@@ -416,6 +416,7 @@ Effects can be toggled off and `prefers-reduced-motion` is honored.
 | `log-attack-path-graph` | `results/log-attack-path-graph.html` | Weighted source→host→identity→technique graph and top paths |
 | `log-identity-risk-matrix` | `results/log-identity-risk-matrix.html` | User × host heatmap, rankings and tactic radar |
 | `log-egress-volume-flow` | `results/log-egress-volume-flow.html` | Proportional connector→scenario→destination volume ribbons |
+| `log-threat-intel-references` | `results/log-threat-intel-references.html` | Verified internet reference catalog, coverage maps and citation flows |
 
 The hourly generator scores each hour on high-risk, benign-context,
 same-signature and external-destination signals; only hours at or above 40 get an
@@ -426,7 +427,32 @@ generator never creates WorkBuddy automations.
 The gallery is `results/gallery.html`; the coverage index is
 `results/html_index.json`; the manifest `.workbuddy/skills/flow-manifest.json`
 lists `html_reports`, `html_renderer`, `html_gallery`, `html_index`,
-`regenerate_all` and `analysis_views`.
+`reference_catalog`, `reference_helper`, `regenerate_all` and `analysis_views`.
+
+### Internet reference data for every risk and binary
+
+`config/threat_references.json` is a versioned catalog of **23 authoritative public
+references** verified with WebSearch/WebFetch on 2026-12-12 — official MITRE
+ATT&CK technique pages, NIST SP 800-30 Rev. 1 (risk assessment), NIST SP 800-83
+Rev. 1 (malware incident handling), CISA Malware Analysis and Quarantine
+Suspicious Files guidance, MITRE ATLAS and the OWASP 2025 Top 10 for LLM apps.
+`sec_event_mcp/threat_refs.py` resolves catalog IDs and
+`sec_event_mcp/html_report.py` renders clickable citation cards plus plain
+citation tables (readable by text-only extractors).
+
+Every report has an "Internet reference data" section. All **100 scored risk
+items** in `results/log_ai_security_analysis.json` and all **18 emulated binary
+profiles** in `results/log_sandbox_binary_analysis.json` carry resolved reference
+IDs and full reference metadata; the 13 observed techniques and all 20 scenarios
+are mapped in the catalog. `log-threat-intel-references` documents the whole
+catalog, its coverage maps and the reference-to-analysis flow.
+
+The catalog is a static local snapshot: report rendering performs **no network
+access**, fetches no samples or binaries, and stores no credentials. External
+links open only when the user clicks them; reference data is context for
+interpretation and never alters the deterministic scores computed from local
+logs. To refresh a source, update its URL, title, summary and `retrieved_at`, then
+rerun `python3 scripts/regenerate_all.py`.
 
 ## Export / log downloads
 

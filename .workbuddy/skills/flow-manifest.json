@@ -9,12 +9,15 @@
   "html_renderer": "sec_event_mcp/html_report.py",
   "html_gallery": "results/gallery.html",
   "html_index": "results/html_index.json",
+  "reference_catalog": "config/threat_references.json",
+  "reference_helper": "sec_event_mcp/threat_refs.py",
   "regenerate_all": "scripts/regenerate_all.py",
   "analysis_views": [
     "log-malware-analysis", "log-mitre-attack-flow", "log-ai-security-analysis",
     "log-false-positive-checkup", "log-hourly-high-relevance",
     "log-sandbox-binary-analysis", "log-attack-path-graph",
-    "log-identity-risk-matrix", "log-egress-volume-flow"
+    "log-identity-risk-matrix", "log-egress-volume-flow",
+    "log-threat-intel-references"
   ],
   "install_path": "~/.workbuddy/skills/<skill>",
   "cross_check": [

@@ -1,0 +1,653 @@
+{
+  "version": 1,
+  "retrieved_at": "2026-12-12",
+  "method": "Verified internet references collected with WebSearch/WebFetch on 2026-12-12. Stored as a static local catalog so every HTML report stays self-contained and offline; links open the original external sources.",
+  "usage": "Reference metadata only. No external content is fetched at report render time, no samples are downloaded, and no credentials are stored.",
+  "source_count": 23,
+  "sources": [
+    {
+      "id": "attack-t1059",
+      "source": "MITRE ATT&CK",
+      "title": "Command and Scripting Interpreter (T1059)",
+      "url": "https://attack.mitre.org/techniques/T1059/",
+      "category": "ATT&CK technique",
+      "tactic": "Execution",
+      "technique": "T1059",
+      "summary": "Adversaries may abuse command and script interpreters to execute commands, scripts, or binaries.",
+      "tags": [
+        "execution",
+        "shell",
+        "binary"
+      ],
+      "verified_by": "WebSearch + WebFetch"
+    },
+    {
+      "id": "attack-t1059-004",
+      "source": "MITRE ATT&CK",
+      "title": "Command and Scripting Interpreter: Unix Shell (T1059.004)",
+      "url": "https://attack.mitre.org/techniques/T1059/004/",
+      "category": "ATT&CK technique",
+      "tactic": "Execution",
+      "technique": "T1059.004",
+      "summary": "Adversaries may abuse Unix shell commands and scripts for execution; interactive shells may be accessed through C2 channels.",
+      "tags": [
+        "execution",
+        "shell",
+        "reverse_shell"
+      ],
+      "verified_by": "WebFetch"
+    },
+    {
+      "id": "attack-t1110",
+      "source": "MITRE ATT&CK",
+      "title": "Brute Force (T1110)",
+      "url": "https://attack.mitre.org/techniques/T1110/",
+      "category": "ATT&CK technique",
+      "tactic": "Credential Access",
+      "technique": "T1110",
+      "summary": "Adversaries may use brute force techniques to gain access to accounts when passwords are unknown or when password hashes are obtained.",
+      "tags": [
+        "credential",
+        "brute_force"
+      ],
+      "verified_by": "WebFetch"
+    },
+    {
+      "id": "attack-t1110-004",
+      "source": "MITRE ATT&CK",
+      "title": "Brute Force: Credential Stuffing (T1110.004)",
+      "url": "https://attack.mitre.org/techniques/T1110/004/",
+      "category": "ATT&CK technique",
+      "tactic": "Credential Access",
+      "technique": "T1110.004",
+      "summary": "Adversaries may use credentials obtained from breach dumps of unrelated accounts to gain access to target accounts through credential overlap.",
+      "tags": [
+        "credential",
+        "credential_stuffing"
+      ],
+      "verified_by": "WebFetch"
+    },
+    {
+      "id": "attack-t1548",
+      "source": "MITRE ATT&CK",
+      "title": "Abuse Elevation Control Mechanism (T1548)",
+      "url": "https://attack.mitre.org/techniques/T1548/",
+      "category": "ATT&CK technique",
+      "tactic": "Privilege Escalation",
+      "technique": "T1548",
+      "summary": "Adversaries may circumvent mechanisms designed to control privilege elevation to gain higher-level permissions.",
+      "tags": [
+        "privilege",
+        "sudo"
+      ],
+      "verified_by": "WebFetch"
+    },
+    {
+      "id": "attack-t1041",
+      "source": "MITRE ATT&CK",
+      "title": "Exfiltration Over C2 Channel (T1041)",
+      "url": "https://attack.mitre.org/techniques/T1041/",
+      "category": "ATT&CK technique",
+      "tactic": "Exfiltration",
+      "technique": "T1041",
+      "summary": "Adversaries may steal data by exfiltrating it over an existing command and control channel.",
+      "tags": [
+        "exfiltration",
+        "egress"
+      ],
+      "verified_by": "WebFetch"
+    },
+    {
+      "id": "attack-t1105",
+      "source": "MITRE ATT&CK",
+      "title": "Ingress Tool Transfer (T1105)",
+      "url": "https://attack.mitre.org/techniques/T1105/",
+      "category": "ATT&CK technique",
+      "tactic": "Command and Control",
+      "technique": "T1105",
+      "summary": "Adversaries may transfer tools or other files from an external system into a compromised environment.",
+      "tags": [
+        "binary",
+        "payload",
+        "download"
+      ],
+      "verified_by": "WebFetch"
+    },
+    {
+      "id": "attack-t1021",
+      "source": "MITRE ATT&CK",
+      "title": "Remote Services (T1021)",
+      "url": "https://attack.mitre.org/techniques/T1021/",
+      "category": "ATT&CK technique",
+      "tactic": "Lateral Movement",
+      "technique": "T1021",
+      "summary": "Adversaries may use Valid Accounts to log into a service that accepts remote connections, such as telnet, SSH, and VNC.",
+      "tags": [
+        "lateral",
+        "remote"
+      ],
+      "verified_by": "WebFetch"
+    },
+    {
+      "id": "attack-t1021-002",
+      "source": "MITRE ATT&CK",
+      "title": "Remote Services: SMB/Windows Admin Shares (T1021.002)",
+      "url": "https://attack.mitre.org/techniques/T1021/002/",
+      "category": "ATT&CK technique",
+      "tactic": "Lateral Movement",
+      "technique": "T1021.002",
+      "summary": "Adversaries may use Valid Accounts to interact with a remote network share using SMB and then perform actions as the logged-on user.",
+      "tags": [
+        "lateral",
+        "smb",
+        "psexec"
+      ],
+      "verified_by": "WebFetch"
+    },
+    {
+      "id": "attack-t1496",
+      "source": "MITRE ATT&CK",
+      "title": "Resource Hijacking (T1496)",
+      "url": "https://attack.mitre.org/techniques/T1496/",
+      "category": "ATT&CK technique",
+      "tactic": "Impact",
+      "technique": "T1496",
+      "summary": "Adversaries may leverage the resources of co-opted systems to complete resource-intensive tasks, which may impact system and/or hosted service availability.",
+      "tags": [
+        "mining",
+        "compute",
+        "ai-adjacent"
+      ],
+      "verified_by": "WebFetch"
+    },
+    {
+      "id": "attack-t1046",
+      "source": "MITRE ATT&CK",
+      "title": "Network Service Discovery (T1046)",
+      "url": "https://attack.mitre.org/techniques/T1046/",
+      "category": "ATT&CK technique",
+      "tactic": "Discovery",
+      "technique": "T1046",
+      "summary": "Adversaries may attempt to get a listing of services running on remote hosts and local network infrastructure devices.",
+      "tags": [
+        "scan",
+        "discovery"
+      ],
+      "verified_by": "WebFetch"
+    },
+    {
+      "id": "attack-t1070",
+      "source": "MITRE ATT&CK",
+      "title": "Indicator Removal (T1070)",
+      "url": "https://attack.mitre.org/techniques/T1070/",
+      "category": "ATT&CK technique",
+      "tactic": "Defense Evasion",
+      "technique": "T1070",
+      "summary": "Adversaries may selectively delete or modify artifacts generated by their activities to reduce indications of their presence.",
+      "tags": [
+        "evasion",
+        "log_clearing"
+      ],
+      "verified_by": "WebFetch"
+    },
+    {
+      "id": "attack-t1071",
+      "source": "MITRE ATT&CK",
+      "title": "Application Layer Protocol (T1071)",
+      "url": "https://attack.mitre.org/techniques/T1071/",
+      "category": "ATT&CK technique",
+      "tactic": "Command and Control",
+      "technique": "T1071",
+      "summary": "Adversaries may communicate using OSI application layer protocols to avoid detection/network filtering by blending in with existing traffic.",
+      "tags": [
+        "c2",
+        "dns",
+        "doh"
+      ],
+      "verified_by": "WebFetch"
+    },
+    {
+      "id": "attack-t1078",
+      "source": "MITRE ATT&CK",
+      "title": "Valid Accounts (T1078)",
+      "url": "https://attack.mitre.org/techniques/T1078/",
+      "category": "ATT&CK technique",
+      "tactic": "Defense Evasion / Persistence",
+      "technique": "T1078",
+      "summary": "Adversaries may obtain and abuse credentials of existing accounts as a means of gaining Initial Access, Persistence, Privilege Escalation, or Defense Evasion.",
+      "tags": [
+        "identity",
+        "credential"
+      ],
+      "verified_by": "WebFetch"
+    },
+    {
+      "id": "attack-t1505-003",
+      "source": "MITRE ATT&CK",
+      "title": "Server Software Component: Web Shell (T1505.003)",
+      "url": "https://attack.mitre.org/techniques/T1505/003/",
+      "category": "ATT&CK technique",
+      "tactic": "Persistence",
+      "technique": "T1505.003",
+      "summary": "Adversaries may backdoor web servers with web shells to establish persistent access to systems.",
+      "tags": [
+        "web_shell",
+        "persistence",
+        "binary"
+      ],
+      "verified_by": "WebFetch"
+    },
+    {
+      "id": "attack-t1027",
+      "source": "MITRE ATT&CK",
+      "title": "Obfuscated Files or Information (T1027)",
+      "url": "https://attack.mitre.org/techniques/T1027/",
+      "category": "ATT&CK technique",
+      "tactic": "Defense Evasion",
+      "technique": "T1027",
+      "summary": "Adversaries may attempt to make an executable or file difficult to discover or analyze by encrypting, encoding, or otherwise obfuscating its contents.",
+      "tags": [
+        "binary",
+        "static_analysis"
+      ],
+      "verified_by": "WebFetch"
+    },
+    {
+      "id": "attack-t1497",
+      "source": "MITRE ATT&CK",
+      "title": "Virtualization/Sandbox Evasion (T1497)",
+      "url": "https://attack.mitre.org/techniques/T1497/",
+      "category": "ATT&CK technique",
+      "tactic": "Defense Evasion",
+      "technique": "T1497",
+      "summary": "Adversaries may employ various means to detect and avoid virtualization and analysis environments before deploying payloads.",
+      "tags": [
+        "sandbox",
+        "emulation",
+        "anti-analysis"
+      ],
+      "verified_by": "WebFetch"
+    },
+    {
+      "id": "nist-800-30r1",
+      "source": "NIST",
+      "title": "Guide for Conducting Risk Assessments (SP 800-30 Rev. 1)",
+      "url": "https://www.nist.gov/publications/guide-conducting-risk-assessments",
+      "category": "Risk framework",
+      "tactic": "",
+      "technique": "",
+      "summary": "Guidance for preparing, conducting and maintaining risk assessments using threat, vulnerability, impact and likelihood factors.",
+      "tags": [
+        "risk",
+        "scoring",
+        "assessment"
+      ],
+      "verified_by": "WebSearch"
+    },
+    {
+      "id": "nist-800-83r1",
+      "source": "NIST",
+      "title": "Guide to Malware Incident Prevention and Handling (SP 800-83 Rev. 1)",
+      "url": "https://csrc.nist.gov/pubs/sp/800/83/r1/final",
+      "category": "Malware guidance",
+      "tactic": "",
+      "technique": "",
+      "summary": "Recommendations for malware incident prevention and for enhancing incident response capability to handle malware incidents.",
+      "tags": [
+        "malware",
+        "binary",
+        "incident_response"
+      ],
+      "verified_by": "WebSearch"
+    },
+    {
+      "id": "cisa-malware-analysis",
+      "source": "CISA",
+      "title": "Malware Analysis service",
+      "url": "https://www.cisa.gov/resources-tools/services/malware-analysis",
+      "category": "Sandbox guidance",
+      "tactic": "",
+      "technique": "",
+      "summary": "Isolated network allows specialists to work with potential malware while limiting exposure to production networks; static and behavior analysis of extracted artifacts.",
+      "tags": [
+        "sandbox",
+        "binary",
+        "isolated_network"
+      ],
+      "verified_by": "WebSearch"
+    },
+    {
+      "id": "cisa-quarantine",
+      "source": "CISA",
+      "title": "Quarantine Suspicious Files (CM0022)",
+      "url": "https://cisa.gov/eviction-strategies-tool/info-countermeasures/CM0022",
+      "category": "Sandbox guidance",
+      "tactic": "",
+      "technique": "",
+      "summary": "Quarantining suspicious files mitigates harm and allows an organization to analyze suspicious files safely; note false positives and false negatives.",
+      "tags": [
+        "sandbox",
+        "quarantine",
+        "false_positive"
+      ],
+      "verified_by": "WebSearch"
+    },
+    {
+      "id": "atlas",
+      "source": "MITRE ATLAS",
+      "title": "ATLAS Matrix for AI Systems",
+      "url": "https://atlas.mitre.org/",
+      "category": "AI threat framework",
+      "tactic": "",
+      "technique": "",
+      "summary": "Knowledge base of adversary tactics and techniques involving AI, based on real-world attack observations and AI red-team demonstrations.",
+      "tags": [
+        "ai",
+        "llm",
+        "threat_surface"
+      ],
+      "verified_by": "WebSearch"
+    },
+    {
+      "id": "owasp-llm-top10",
+      "source": "OWASP GenAI Security Project",
+      "title": "2025 Top 10 Risk & Mitigations for LLMs and Gen AI Apps",
+      "url": "https://genai.owasp.org/llm-top-10/",
+      "category": "AI threat framework",
+      "tactic": "",
+      "technique": "",
+      "summary": "Top 10 risks, vulnerabilities and mitigations for generative-AI and LLM applications, including prompt injection, sensitive information disclosure and unbounded consumption.",
+      "tags": [
+        "ai",
+        "llm",
+        "risk"
+      ],
+      "verified_by": "WebSearch"
+    }
+  ],
+  "technique_map": {
+    "T1021.002": [
+      "attack-t1021-002",
+      "attack-t1021"
+    ],
+    "T1041": [
+      "attack-t1041"
+    ],
+    "T1046": [
+      "attack-t1046"
+    ],
+    "T1059": [
+      "attack-t1059"
+    ],
+    "T1070": [
+      "attack-t1070"
+    ],
+    "T1071": [
+      "attack-t1071"
+    ],
+    "T1078": [
+      "attack-t1078"
+    ],
+    "T1105": [
+      "attack-t1105"
+    ],
+    "T1110": [
+      "attack-t1110"
+    ],
+    "T1110.004": [
+      "attack-t1110-004",
+      "attack-t1110"
+    ],
+    "T1496": [
+      "attack-t1496"
+    ],
+    "T1505.003": [
+      "attack-t1505-003"
+    ],
+    "T1548": [
+      "attack-t1548"
+    ]
+  },
+  "scenario_map": {
+    "credential_stuffing": [
+      "attack-t1110-004",
+      "attack-t1110",
+      "nist-800-30r1",
+      "atlas"
+    ],
+    "privilege_escalation": [
+      "attack-t1548",
+      "nist-800-30r1"
+    ],
+    "lateral_movement": [
+      "attack-t1021-002",
+      "attack-t1021",
+      "nist-800-30r1"
+    ],
+    "approved_vuln_scanner": [
+      "attack-t1046",
+      "nist-800-30r1"
+    ],
+    "ci_runner_sudo": [
+      "attack-t1548",
+      "nist-800-30r1"
+    ],
+    "malware_download": [
+      "attack-t1105",
+      "nist-800-30r1",
+      "nist-800-83r1",
+      "cisa-malware-analysis",
+      "atlas"
+    ],
+    "scheduled_backup": [
+      "attack-t1041",
+      "nist-800-30r1",
+      "atlas"
+    ],
+    "helpdesk_password_reset": [
+      "attack-t1110",
+      "nist-800-30r1"
+    ],
+    "reverse_shell": [
+      "attack-t1059",
+      "nist-800-30r1",
+      "nist-800-83r1",
+      "cisa-malware-analysis"
+    ],
+    "data_exfiltration": [
+      "attack-t1041",
+      "nist-800-30r1",
+      "atlas"
+    ],
+    "defense_evasion": [
+      "attack-t1070",
+      "nist-800-30r1",
+      "nist-800-83r1",
+      "cisa-malware-analysis"
+    ],
+    "crypto_mining": [
+      "attack-t1496",
+      "nist-800-30r1",
+      "nist-800-83r1",
+      "cisa-malware-analysis",
+      "atlas"
+    ],
+    "brute_force_success": [
+      "attack-t1110",
+      "nist-800-30r1",
+      "atlas"
+    ],
+    "package_update": [
+      "attack-t1105",
+      "nist-800-30r1"
+    ],
+    "clock_skew_travel": [
+      "attack-t1078",
+      "nist-800-30r1"
+    ],
+    "healthcheck_auth_failures": [
+      "attack-t1110",
+      "nist-800-30r1"
+    ],
+    "web_shell": [
+      "attack-t1505-003",
+      "nist-800-30r1",
+      "nist-800-83r1",
+      "cisa-malware-analysis"
+    ],
+    "authorized_pentest": [
+      "attack-t1059",
+      "nist-800-30r1"
+    ],
+    "browser_doh_traffic": [
+      "attack-t1071",
+      "nist-800-30r1",
+      "atlas"
+    ],
+    "dev_test_fixture": [
+      "attack-t1505-003",
+      "nist-800-30r1"
+    ]
+  },
+  "artifact_map": {
+    "PE / unsigned executable (inferred)": [
+      "attack-t1105",
+      "attack-t1027",
+      "nist-800-83r1",
+      "cisa-malware-analysis",
+      "attack-t1497"
+    ],
+    "server-side script / web shell (inferred)": [
+      "attack-t1505-003",
+      "attack-t1059",
+      "nist-800-83r1",
+      "cisa-malware-analysis"
+    ],
+    "shell command / script (inferred)": [
+      "attack-t1059-004",
+      "attack-t1059",
+      "nist-800-83r1",
+      "cisa-malware-analysis"
+    ],
+    "signed package (inferred)": [
+      "attack-t1105",
+      "cisa-quarantine",
+      "cisa-malware-analysis"
+    ],
+    "unclassified log-indicated artifact (inferred)": [
+      "attack-t1027",
+      "nist-800-83r1",
+      "cisa-malware-analysis",
+      "attack-t1497"
+    ]
+  },
+  "risk_map": {
+    "scoring": [
+      "nist-800-30r1",
+      "atlas",
+      "owasp-llm-top10"
+    ],
+    "identity": [
+      "nist-800-30r1",
+      "attack-t1078",
+      "attack-t1548"
+    ],
+    "false_positive": [
+      "cisa-quarantine",
+      "nist-800-30r1",
+      "attack-t1046"
+    ],
+    "ai": [
+      "atlas",
+      "owasp-llm-top10",
+      "attack-t1496",
+      "attack-t1059"
+    ],
+    "exfiltration": [
+      "attack-t1041",
+      "nist-800-30r1"
+    ],
+    "hourly": [
+      "nist-800-30r1",
+      "attack-t1059",
+      "attack-t1105"
+    ],
+    "attack_path": [
+      "attack-t1021-002",
+      "attack-t1078",
+      "nist-800-30r1"
+    ],
+    "malware": [
+      "nist-800-83r1",
+      "cisa-malware-analysis",
+      "attack-t1105",
+      "attack-t1505-003"
+    ],
+    "sandbox": [
+      "cisa-malware-analysis",
+      "cisa-quarantine",
+      "nist-800-83r1",
+      "attack-t1497"
+    ]
+  },
+  "stage_map": {
+    "ingest_inventory": [
+      "nist-800-30r1"
+    ],
+    "schema_normalization": [
+      "nist-800-30r1"
+    ],
+    "quality_audit": [
+      "nist-800-30r1"
+    ],
+    "correlation_engine": [
+      "attack-t1110-004",
+      "attack-t1059",
+      "nist-800-30r1"
+    ],
+    "false_positive_filter": [
+      "cisa-quarantine",
+      "nist-800-30r1"
+    ],
+    "anomaly_baseline": [
+      "nist-800-30r1",
+      "attack-t1496"
+    ],
+    "mitre_mapping": [
+      "attack-t1059",
+      "attack-t1110",
+      "attack-t1041",
+      "attack-t1496"
+    ],
+    "incident_timeline": [
+      "attack-t1021-002",
+      "attack-t1505-003",
+      "nist-800-83r1"
+    ],
+    "metrics_dashboard": [
+      "nist-800-30r1"
+    ],
+    "flow_diagram": [
+      "atlas",
+      "nist-800-30r1"
+    ]
+  },
+  "expert_map": {
+    "fp-correlation-analyst": [
+      "nist-800-30r1",
+      "cisa-quarantine",
+      "attack-t1110-004"
+    ],
+    "fp-3d-analysis-diagram": [
+      "cisa-quarantine",
+      "nist-800-83r1"
+    ],
+    "fp-triage-workflow": [
+      "nist-800-83r1",
+      "cisa-malware-analysis"
+    ],
+    "cls-ui-telemetry": [
+      "nist-800-30r1"
+    ]
+  }
+}

@@ -133,6 +133,9 @@ td.mono,th.mono{font-family:ui-monospace,Menlo,monospace;word-break:break-word}
 .tag.red{color:var(--red);background:rgba(255,107,129,.1);border-color:rgba(255,107,129,.3)}
 .tag.amber{color:var(--amber);background:rgba(255,180,84,.1);border-color:rgba(255,180,84,.3)}
 .tag.violet{color:#cbb0ff;background:rgba(167,123,255,.1);border-color:rgba(167,123,255,.3)}
+.card.ref{border-color:rgba(167,123,255,.28);background:linear-gradient(155deg,rgba(24,20,46,.72),rgba(10,19,33,.72))}
+.card.ref:hover{border-color:var(--violet);box-shadow:0 10px 26px rgba(167,123,255,.16)}
+.card.ref .ext{color:var(--violet);font-size:11px}
 pre{background:#070f1d;border:1px solid var(--line);border-radius:10px;padding:13px;max-height:360px;overflow:auto;
  font:11px/1.55 ui-monospace,Menlo,monospace;color:#a9d6cd;white-space:pre-wrap;word-break:break-word}
 .note{border-left:3px solid var(--cyan);background:rgba(56,232,208,.07);padding:11px 14px;border-radius:0 9px 9px 0;color:#c7dcec;font-size:11.5px}
@@ -467,6 +470,28 @@ class Report:
                        f'<i>{esc(x.get("status", "OK"))}</i><span>{esc(x.get("text", ""))}</span></div>')
         out.append("</div>")
         return self._section(title, subtitle, "".join(out))
+
+    def references(self, items: list[dict], title="Internet reference data",
+                   subtitle="Verified public sources; links open the original external pages") -> "Report":
+        """Clickable citation cards plus a plain citation table for text extractors."""
+        cards, rows = [], []
+        for x in items:
+            meta = f'{esc(x.get("source", ""))} · {esc(x.get("id", ""))}'
+            if x.get("tactic"):
+                meta += f' · {esc(x["tactic"])}'
+            cards.append(
+                f'<a class="card ref" href="{esc(x.get("url", ""))}" target="_blank" rel="noopener noreferrer">'
+                f'<div class="t">{esc(x.get("title", ""))} <span class="ext">&#8599;</span></div>'
+                f'<div class="m">{meta}</div><div class="b">{esc(x.get("summary", ""))}</div>'
+                f'<span class="tag violet">{esc(x.get("relevance", "") or x.get("category", ""))}</span></a>')
+            rows.append([x.get("id", ""), x.get("source", ""), x.get("title", ""),
+                         x.get("tactic", "") or x.get("category", ""), x.get("url", "")])
+        body = '<div class="cards">' + "".join(cards) + '</div>'
+        body += ('<div style="height:16px"></div><table><thead><tr>'
+                 '<th>ID</th><th>Source</th><th>Title</th><th>Tactic / category</th><th>URL</th>'
+                 '</tr></thead><tbody>' + "".join("<tr>" + "".join(f"<td class='mono'>{esc(c)}</td>" for c in row) + "</tr>"
+                                                  for row in rows) + "</tbody></table>")
+        return self._section(title, subtitle, body)
 
     def note(self, text: str, tone="", title="Method and guardrails") -> "Report":
         return self._section(title, "", f'<div class="note {esc(tone)}">{esc(text)}</div>')
