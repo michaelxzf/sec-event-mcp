@@ -636,6 +636,82 @@ curl -OJ -u '<user>:<password>' 'http://<public-ip>:8088/api/export/events?forma
 Auth is the same Basic auth / session cookie as the rest of the panel; the manifest
 contains no credentials. Unauthenticated export requests return 401.
 
+## Datadog-like SIEM console (standalone service)
+
+`siem/` is a **self-contained SIEM** built from the main Datadog Cloud SIEM /
+Log Management capabilities researched from Datadog's docs (Cloud SIEM overview,
+detection rules, signals/cases, Log Explorer & facets, pipelines, Audit Trail and
+RBAC). It runs on the **same server** as the control panel, binds `0.0.0.0` by
+default for external access, and needs only the Python standard library
+(`sqlite3` + `http.server`), so no new dependency is installed.
+
+```bash
+SIEM_WEB_PASSWORD='<strong-password>' ./scripts/start_siem.sh
+python3 scripts/test_siem.py                 # exercises every feature over HTTP
+```
+
+Open `http://127.0.0.1:8089` (or `http://<public-ip>:8089`) with Basic auth user
+`mike`, or use the one-click link
+`http://<public-ip>:8089/login?token=<password>` which sets an HttpOnly session
+cookie. The service fails closed with 503 if the password env var is unset;
+`config/web.auth.env` (gitignored, mode 600) is sourced by the start script.
+Settings live in `config/siem.settings.json`, including `upstream_url`, the
+WorkBuddy cached MCP path, cached Google OAuth paths, role and data restriction
+query. Credentials are never printed or stored in the repository.
+
+| Datadog capability | SIEM implementation |
+| --- | --- |
+| Log Management / ingest | `POST /api/ingest`, ordered pipelines with remappers, categorizer, GeoIP-lite and OCSF-style normalizer, exclusion/suppression, threat-intel enrichment on ingestion |
+| Logging without Limits | `standard` / `flex` / `archive` retention tiers, `/api/logs/archive`, `/api/logs/rehydrate` |
+| Log Explorer & facets | Datadog-like query syntax (`service:`, `status:[200 TO 599]`, `@attr:`, negation, `OR`), facets (dimensions + measures), group-by analytics, patterns, saved views, CSV export, SSE Live Tail |
+| Detection Rules | Six methods: `threshold`, `new_value`, `anomaly`, `content_anomaly`, `impossible_travel`, `third_party`; real-time evaluation + historical jobs, suppression queries, rule validation (detection-as-code lint), versioned rules |
+| Signals Explorer | severity, `open → under_review → archived` state machine, archive reasons (FP rate), assignee, playbook, MITRE tags, MTTD/MTTR, per-rule false-positive rate |
+| Case Management | cases grouping signals, notes/timeline, bulk attach, `Declare Incident` escalation into Incident Management |
+| Cloud SIEM Overview | coverage, important signals, entity risks, severity distribution, MITRE ATT&CK coverage map, MTTD/MTTR and detection performance |
+| Monitors & notifications | log monitors, evaluation, downtime, severity-routed notification rules |
+| Threat Intelligence | IOC catalog with category/intention, automatic log enrichment, entity risk scoring |
+| Audit Trail | every mutation recorded (actor, action, resource, status, notable diff), filterable, CSV export, and **fed back into the detection engine** as `source:audit` logs |
+| RBAC | `admin` / `analyst` / `viewer` permission sets plus a configurable log restriction query |
+| Notebooks & Content Packs | investigation notebooks; seeded rules/dashboards/pipelines act as content packs |
+| SOAR-ish / AI-adjacent | notification routing, workflow-ready incident timeline, deterministic scoring (no model calls) |
+
+**Connections.** `upstream_url` defaults to `http://127.0.0.1:49684/`; the
+upstream connector polls it on startup and on
+`POST /api/integrations/upstream/poll`, ingests any JSONL payload it returns and
+records health/status in the Integrations view. That port is a WorkBuddy-internal
+Electron endpoint that answers 404 to plain requests, so the connector reports
+`listening-no-data` rather than inventing data.
+
+**Gmail via the cached WorkBuddy MCP/OAuth store.** `siem/core.py` reads the
+WorkBuddy connector cache `~/.workbuddy/mcp.json` (only server names and env key
+names), the cached OAuth client file `~/.workbuddy/secrets/google-oauth-credentials.json`
+and the cached token file `~/.config/google-calendar-mcp/tokens.json` (Gmail
+scopes: labels, modify, send). `POST /api/integrations/gmail/sync` refreshes the
+token in memory and ingests Gmail **message metadata** (headers/labels, no body)
+as `source:gmail` logs; `POST /api/integrations/gmail/notify-test` is a dry run
+that validates the notification wiring without sending mail. If OAuth refresh or
+the API is unavailable from this host, the connector reports
+`token-refresh-unavailable` / `api-unavailable` and the SIEM keeps working. The
+cached refresh token currently returns `invalid_grant` from Google (recorded as
+`oauth_error` in the Integrations view with a re-authorization remediation), so
+live Gmail ingestion stays disabled until the cached Google OAuth connector is
+re-authorized; no credential values are ever logged or printed.
+
+**WorkBuddy MCP bridge.** `/mcp` implements JSON-RPC `initialize`, `tools/list`
+and `tools/call`, exposing `siem_search_logs`, `siem_log_analytics`,
+`siem_list_signals`, `siem_triage_signal`, `siem_create_case`, `siem_ingest`,
+`siem_gmail_sync`, `siem_overview` and `siem_detect`. Copy the server entry from
+`mcp.siem.example.json` into your MCP client config (Authorization header only,
+no password in the repository). The UI lists the cached WorkBuddy MCP servers and
+the SIEM MCP tools in the Integrations view.
+
+**External deployment.** The service is deployed alongside the existing control
+panel on the VM at `http://43.173.160.204:8089/` (Basic auth user `mike`,
+credentials from VM-only `config/web.auth.env`), started with
+`bash scripts/start_siem.sh`. `python3 scripts/test_siem.py` exercises 69 features
+over HTTP, including the MCP bridge and live tail; both the local and VM runs
+report `69 passed · 0 failed`.
+
 ## Notes
 
 * All events are synthetic; no real user, host or incident data is used.

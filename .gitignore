@@ -10,6 +10,8 @@ config/cls.env
 *.log
 data/**/events.jsonl
 data/ui_interactions.jsonl
+data/siem.db
+data/siem.db-*
 data/*_state.json
 results/*.json
 results/*.jsonl

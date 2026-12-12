@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "sec-event-siem": {
+      "url": "http://127.0.0.1:8089/mcp",
+      "headers": {
+        "Authorization": "Basic <base64 of user:password>"
+      }
+    }
+  }
+}

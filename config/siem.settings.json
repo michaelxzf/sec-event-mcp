@@ -1,0 +1,13 @@
+{
+  "host": "0.0.0.0",
+  "port": 8089,
+  "public_url": "http://43.173.160.204:8089",
+  "auth": {"enabled": true, "username": "mike"},
+  "db": "data/siem.db",
+  "upstream_url": "http://127.0.0.1:49684/",
+  "workbuddy_mcp_config": "~/.workbuddy/mcp.json",
+  "google_oauth_credentials": "~/.workbuddy/secrets/google-oauth-credentials.json",
+  "google_tokens": "~/.config/google-calendar-mcp/tokens.json",
+  "role": "admin",
+  "restriction_query": ""
+}
