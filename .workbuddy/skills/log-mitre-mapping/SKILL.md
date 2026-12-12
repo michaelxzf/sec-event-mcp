@@ -44,6 +44,13 @@ Stage inputs/outputs are defined in `sec_event_mcp/logflow.py` (`STAGES`).
 
 Lead with tactic distribution and `high_risk_events`; `Unmapped` techniques indicate a gap in the tactic table that should be documented rather than hidden.
 
+## HTML report
+
+`python3 scripts/regenerate_all.py` regenerates this skill and its self-contained,
+animated HTML report `results/log-mitre-mapping.html`: KPI cards, an explicit analysis-flow
+diagram, data-driven charts and a click-to-inspect JSON panel. All reports are listed
+in `results/gallery.html`; coverage is asserted from `results/html_index.json`.
+
 ## Guardrails
 
 - Severity here is a static mapping for triage priority, not a detection confidence.

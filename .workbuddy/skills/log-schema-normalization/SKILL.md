@@ -44,6 +44,13 @@ Stage inputs/outputs are defined in `sec_event_mcp/logflow.py` (`STAGES`).
 
 Read `coverage` for missing canonical fields; `splunk_cim_models` shows how actions were classified into Authentication, Network, Endpoint, Web or Change; `native_field_counts` documents how many distinct native keys were folded.
 
+## HTML report
+
+`python3 scripts/regenerate_all.py` regenerates this skill and its self-contained,
+animated HTML report `results/log-schema-normalization.html`: KPI cards, an explicit analysis-flow
+diagram, data-driven charts and a click-to-inspect JSON panel. All reports are listed
+in `results/gallery.html`; coverage is asserted from `results/html_index.json`.
+
 ## Guardrails
 
 - Keep native documents intact for audit; normalization is a projection, not a replacement. `benign_reason` is legitimately sparse.

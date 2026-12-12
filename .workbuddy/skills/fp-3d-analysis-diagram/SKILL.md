@@ -55,6 +55,13 @@ X = correlation time, Y = evidence strength (benign above, malicious below),
 Z = connector/source layer; node radius encodes weight; solid colored edges are
 evidence, dashed blue edges are correlated peers, thin gray edges are entity peers.
 
+## HTML report
+
+`python3 scripts/regenerate_all.py` regenerates this skill and its self-contained,
+animated HTML report `results/fp-3d-analysis-diagram.html`: KPI cards, an explicit analysis-flow
+diagram, data-driven charts and a click-to-inspect JSON panel. All reports are listed
+in `results/gallery.html`; coverage is asserted from `results/html_index.json`.
+
 ## Guardrails
 
 - Do not edit the generated HTML to change a conclusion; change the correlation

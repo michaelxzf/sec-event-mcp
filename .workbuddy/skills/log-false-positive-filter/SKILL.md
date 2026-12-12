@@ -44,6 +44,13 @@ Stage inputs/outputs are defined in `sec_event_mcp/logflow.py` (`STAGES`).
 
 Report ruled-out/kept counts and label precision/recall as validation-only. Use `top_rulings` to explain why specific alerts were deprioritized.
 
+## HTML report
+
+`python3 scripts/regenerate_all.py` regenerates this skill and its self-contained,
+animated HTML report `results/log-false-positive-filter.html`: KPI cards, an explicit analysis-flow
+diagram, data-driven charts and a click-to-inspect JSON panel. All reports are listed
+in `results/gallery.html`; coverage is asserted from `results/html_index.json`.
+
 ## Guardrails
 
 - Never cite ground-truth labels as evidence; rulings are prioritization decisions, not proof of innocence. Use `--threshold` deliberately (4.0 conservative).

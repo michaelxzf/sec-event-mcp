@@ -56,6 +56,13 @@ ruled-out/kept counts, precision/recall/wrongly-ruled-out, context-masked and
 correlation-driven counts, a per-ruling evidence table, diagram links, and a
 method/limitations section.
 
+## HTML report
+
+`python3 scripts/regenerate_all.py` regenerates this skill and its self-contained,
+animated HTML report `results/fp-triage-workflow.html`: KPI cards, an explicit analysis-flow
+diagram, data-driven charts and a click-to-inspect JSON panel. All reports are listed
+in `results/gallery.html`; coverage is asserted from `results/html_index.json`.
+
 ## Guardrails
 
 - Do not recompute rulings by hand; reuse `fp_correlation.json` so every number in

@@ -44,6 +44,13 @@ Stage inputs/outputs are defined in `sec_event_mcp/logflow.py` (`STAGES`).
 
 Walk phases in order, noting where false positives were ruled out and where high-risk techniques appear. Do not infer causality purely from adjacency.
 
+## HTML report
+
+`python3 scripts/regenerate_all.py` regenerates this skill and its self-contained,
+animated HTML report `results/log-incident-timeline.html`: KPI cards, an explicit analysis-flow
+diagram, data-driven charts and a click-to-inspect JSON panel. All reports are listed
+in `results/gallery.html`; coverage is asserted from `results/html_index.json`.
+
 ## Guardrails
 
 - Timestamps are generated, not real incident times; present the timeline as a dataset chronology.

@@ -44,6 +44,13 @@ Stage inputs/outputs are defined in `sec_event_mcp/logflow.py` (`STAGES`).
 
 A signature with both benign and genuine scenarios is a benign-twin group; `benign_context_ratio` estimates how much analyst context the group carries. `cross_source_groups` counts signatures observed in more than one connector.
 
+## HTML report
+
+`python3 scripts/regenerate_all.py` regenerates this skill and its self-contained,
+animated HTML report `results/log-correlation-engine.html`: KPI cards, an explicit analysis-flow
+diagram, data-driven charts and a click-to-inspect JSON panel. All reports are listed
+in `results/gallery.html`; coverage is asserted from `results/html_index.json`.
+
 ## Guardrails
 
 - Shared signatures do not prove common cause; require entity or context peers before propagating an explanation.

@@ -386,6 +386,48 @@ flow, the walkthrough and its own stage output before reporting, walks the stage
 with concrete `uid` examples, and enforces the `uid` vs `cursor_id` distinction
 plus the no-credentials guard. Generated `results/` files are gitignored.
 
+### Animated HTML report for every skill
+
+`scripts/regenerate_all.py` regenerates the flow, all ten stage skills, the expert
+skills, all nine analysis views, and **one self-contained animated HTML report per
+installed skill** (`results/<skill>.html`), then asserts coverage from
+`results/html_index.json`. It is fully offline and prints no credentials.
+
+```bash
+python3 scripts/regenerate_all.py
+python3 -m http.server 8933 --directory results   # open http://127.0.0.1:8933/gallery.html
+```
+
+Reports are built by `sec_event_mcp/html_report.py`: aurora/gradient effects,
+glowing KPI cards with count-up, an explicit **analysis-flow diagram**, animated
+SVG node-link graphs, Sankey ribbons, heatmaps, tactic matrices, donuts, radars,
+timelines, tables, evidence cards and a click-to-inspect JSON panel. All content
+is server-rendered from local logs, so a text-only extractor sees the same data.
+Effects can be toggled off and `prefers-reduced-motion` is honored.
+
+| New analysis skill | HTML report | What it shows |
+| --- | --- | --- |
+| `log-malware-analysis` | `results/log-malware-analysis.html` | Malware scenario families, indicator language, tactic matrix, scenario→technique graph, evidence cards |
+| `log-mitre-attack-flow` | `results/log-mitre-attack-flow.html` | Observed tactic sequence, ATT&CK matrix, severity split, technique progression graph |
+| `log-ai-security-analysis` | `results/log-ai-security-analysis.html` | Deterministic clustering, explainable risk scoring, machine-speed signal families, AI/LLM threat-surface mapping (no model calls) |
+| `log-false-positive-checkup` | `results/log-false-positive-checkup.html` | Confusion matrix, precision/recall/F1, benign-reason coverage, ruling rationales |
+| `log-hourly-high-relevance` | `results/log-hourly-high-relevance.html` | Weighted hourly relevance gate, per-hour analysis flows, `FREQ=HOURLY` specs in `results/hourly_task_prompts.json` |
+| `log-sandbox-binary-analysis` | `results/log-sandbox-binary-analysis.html` | Evidence-only emulation of a sandbox run; **no binary, sample or command is executed** |
+| `log-attack-path-graph` | `results/log-attack-path-graph.html` | Weighted source→host→identity→technique graph and top paths |
+| `log-identity-risk-matrix` | `results/log-identity-risk-matrix.html` | User × host heatmap, rankings and tactic radar |
+| `log-egress-volume-flow` | `results/log-egress-volume-flow.html` | Proportional connector→scenario→destination volume ribbons |
+
+The hourly generator scores each hour on high-risk, benign-context,
+same-signature and external-destination signals; only hours at or above 40 get an
+analysis flow and a task spec. The seeded dataset spans one hour, so one
+qualifying hour is shown. Hourly specs are for **manual creation** — the
+generator never creates WorkBuddy automations.
+
+The gallery is `results/gallery.html`; the coverage index is
+`results/html_index.json`; the manifest `.workbuddy/skills/flow-manifest.json`
+lists `html_reports`, `html_renderer`, `html_gallery`, `html_index`,
+`regenerate_all` and `analysis_views`.
+
 ## Export / log downloads
 
 The `Export` view (`⤓ Export` in the sidebar, `⤓ Download logs` in the topbar) exists

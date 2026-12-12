@@ -73,6 +73,13 @@ signature-group context density adds support, allowlist language in the alert
 message adds support, and high-risk MITRE techniques plus absence of any context
 push toward keeping the alert.
 
+## HTML report
+
+`python3 scripts/regenerate_all.py` regenerates this skill and its self-contained,
+animated HTML report `results/fp-correlation-analyst.html`: KPI cards, an explicit analysis-flow
+diagram, data-driven charts and a click-to-inspect JSON panel. All reports are listed
+in `results/gallery.html`; coverage is asserted from `results/html_index.json`.
+
 ## Guardrails
 
 - `verdict`, `ground_truth` and `labels.ground_truth` are excluded from all

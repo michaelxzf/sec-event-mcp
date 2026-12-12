@@ -44,6 +44,13 @@ Stage inputs/outputs are defined in `sec_event_mcp/logflow.py` (`STAGES`).
 
 Outliers are |z| >= 2. Report both time and signature outliers; a uniformly generated dataset can legitimately show zero time outliers but a few signature outliers.
 
+## HTML report
+
+`python3 scripts/regenerate_all.py` regenerates this skill and its self-contained,
+animated HTML report `results/log-anomaly-baseline.html`: KPI cards, an explicit analysis-flow
+diagram, data-driven charts and a click-to-inspect JSON panel. All reports are listed
+in `results/gallery.html`; coverage is asserted from `results/html_index.json`.
+
 ## Guardrails
 
 - With only a handful of buckets, z-scores are descriptive, not significance tests; do not call them incidents without corroboration.

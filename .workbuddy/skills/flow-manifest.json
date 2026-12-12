@@ -5,6 +5,17 @@
   "engine": "sec_event_mcp/logflow.py",
   "flow_output": "results/logflow.json",
   "diagram": "results/logflow_diagram.html",
+  "html_reports": "results/<skill>.html",
+  "html_renderer": "sec_event_mcp/html_report.py",
+  "html_gallery": "results/gallery.html",
+  "html_index": "results/html_index.json",
+  "regenerate_all": "scripts/regenerate_all.py",
+  "analysis_views": [
+    "log-malware-analysis", "log-mitre-attack-flow", "log-ai-security-analysis",
+    "log-false-positive-checkup", "log-hourly-high-relevance",
+    "log-sandbox-binary-analysis", "log-attack-path-graph",
+    "log-identity-risk-matrix", "log-egress-volume-flow"
+  ],
   "install_path": "~/.workbuddy/skills/<skill>",
   "cross_check": [
     "python3 quick_validate.py .workbuddy/skills/<skill>",

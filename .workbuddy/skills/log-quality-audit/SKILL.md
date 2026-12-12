@@ -44,6 +44,13 @@ Stage inputs/outputs are defined in `sec_event_mcp/logflow.py` (`STAGES`).
 
 A `quality_score` near 1.0 with `duplicate_uids: 0` and `out_of_order_pairs: 0` means the dataset is analysis-ready. Large `max_gap_seconds` or low completeness for core fields means correlation and anomaly results need qualification.
 
+## HTML report
+
+`python3 scripts/regenerate_all.py` regenerates this skill and its self-contained,
+animated HTML report `results/log-quality-audit.html`: KPI cards, an explicit analysis-flow
+diagram, data-driven charts and a click-to-inspect JSON panel. All reports are listed
+in `results/gallery.html`; coverage is asserted from `results/html_index.json`.
+
 ## Guardrails
 
 - `benign_reason` is excluded from the quality score because it is context, not a required log field.

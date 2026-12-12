@@ -44,6 +44,13 @@ Stage inputs/outputs are defined in `sec_event_mcp/logflow.py` (`STAGES`).
 
 Compare `by_connector` with the configured generation plan (34/33/33). A mismatch means an ingestion or reset issue; `source_used` tells whether this run read the live API, local files or a saved JSON file.
 
+## HTML report
+
+`python3 scripts/regenerate_all.py` regenerates this skill and its self-contained,
+animated HTML report `results/log-ingest-inventory.html`: KPI cards, an explicit analysis-flow
+diagram, data-driven charts and a click-to-inspect JSON panel. All reports are listed
+in `results/gallery.html`; coverage is asserted from `results/html_index.json`.
+
 ## Guardrails
 
 - Do not assume CLS totals equal local totals; CLS is cumulative with a 7-day retention window.

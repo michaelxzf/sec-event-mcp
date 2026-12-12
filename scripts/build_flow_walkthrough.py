@@ -163,6 +163,7 @@ def task_spec(spec, ev, expected):
         f"First run `python3 -m sec_event_mcp.logflow --output results/logflow.json`, then "
         f"`python3 scripts/build_flow_walkthrough.py`, then `{stage_script}`. "
         f"Read {stage_file} and the stage {order} entry of results/flow_walkthrough.json. "
+        f"Open results/{skill}.html for the animated, diagram-driven report of this stage. "
         f"Report {REPORT[stage]}. Walk the stage with 2-3 concrete uid examples from the curated "
         f"walkthrough events (for example {example}) and finish with the stage highlight: {expected['highlight']}. "
         f"{GUARD}"

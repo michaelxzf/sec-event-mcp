@@ -44,6 +44,13 @@ Stage inputs/outputs are defined in `sec_event_mcp/logflow.py` (`STAGES`).
 
 Present stages in order with their highlight metrics; click a stage to inspect its full output and vendor analogue.
 
+## HTML report
+
+`python3 scripts/regenerate_all.py` regenerates this skill and its self-contained,
+animated HTML report `results/log-flow-diagram.html`: KPI cards, an explicit analysis-flow
+diagram, data-driven charts and a click-to-inspect JSON panel. All reports are listed
+in `results/gallery.html`; coverage is asserted from `results/html_index.json`.
+
 ## Guardrails
 
 - The diagram is a flow of stages, not a 3D evidence scene; for a single-alert rationale use `fp-3d-analysis-diagram`. Regenerate after any new flow run.

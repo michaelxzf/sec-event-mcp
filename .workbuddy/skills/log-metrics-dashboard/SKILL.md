@@ -44,6 +44,13 @@ Stage inputs/outputs are defined in `sec_event_mcp/logflow.py` (`STAGES`).
 
 Report `fp_ratio`, `quality_score`, `ruled_out`, `signature_groups` and `tactics` together; widget and SPL specs are ready-to-adapt vendor translations.
 
+## HTML report
+
+`python3 scripts/regenerate_all.py` regenerates this skill and its self-contained,
+animated HTML report `results/log-metrics-dashboard.html`: KPI cards, an explicit analysis-flow
+diagram, data-driven charts and a click-to-inspect JSON panel. All reports are listed
+in `results/gallery.html`; coverage is asserted from `results/html_index.json`.
+
 ## Guardrails
 
 - Queries are templates for the normalized schema, not executable against a real vendor index without adapting index and field names.

@@ -65,6 +65,13 @@ Common expressions:
 - `event_type:ui_interaction | SELECT view, count(*) as cnt GROUP BY view`.
 - `event_type:ui_interaction AND action:api | SELECT target, count(*) as cnt, avg(duration_ms) as avg_ms GROUP BY target`.
 
+## HTML report
+
+`python3 scripts/regenerate_all.py` regenerates this skill and its self-contained,
+animated HTML report `results/cls-ui-telemetry.html`: KPI cards, an explicit analysis-flow
+diagram, data-driven charts and a click-to-inspect JSON panel. All reports are listed
+in `results/gallery.html`; coverage is asserted from `results/html_index.json`.
+
 ## Guardrails
 
 - Never include credentials, AK/SK, form values or query strings in a report; the
