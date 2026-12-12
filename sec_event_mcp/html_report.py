@@ -9,6 +9,7 @@ from __future__ import annotations
 import html
 import json
 import math
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -188,13 +189,101 @@ $$('.gnode').forEach(n=>n.addEventListener('click',()=>{
  const id=n.getAttribute('data-node');$$('.edge').forEach(e=>e.style.opacity=(e.getAttribute('data-node')===id||!id)?'1':'.12');}));
 $('#reset').onclick=()=>{$$('.edge').forEach(e=>e.style.opacity='.75');ins.classList.remove('open')};
 const replay=()=>{const off=body.classList.contains('no-motion');if(off)body.classList.remove('no-motion');
- $$('.reveal,.edge,.fill,.arrow,.node,.kpi').forEach(el=>{el.style.animation='none';void el.offsetWidth;el.style.animation=''});
+ $$('.reveal,.edge,.fill,.arrow,.node,.kpi,.sig').forEach(el=>{el.style.animation='none';void el.offsetWidth;el.style.animation=''});
  $$('.kpi .n').forEach(counter);$$('.edge').forEach(e=>e.style.opacity='.75');ins.classList.remove('open');
  if(off)body.classList.add('no-motion');};
 if($('#replay'))$('#replay').onclick=replay;
 if($('#focus'))$('#focus').onclick=()=>{const on=body.classList.toggle('focus');$('#focus').classList.toggle('on',on);
  $('#focus').textContent=on?'Show details':'Focus diagrams';};
 """
+
+
+# Each report gets its own visual identity: one signature animation, one accent
+# hue and a distinct header/panel geometry instead of a single standard template.
+SIGNATURE_ORDER = ["radar", "linkage", "sankey", "heatmap", "timeline"]
+SIGNATURE_LABELS = {"radar": "RADAR SWEEP", "linkage": "LINK ORBIT", "sankey": "RIBBON SHIMMER",
+                    "heatmap": "MATRIX PULSE", "timeline": "TIME CASCADE"}
+SKILL_SIGNATURES = {"diagram-radar": "radar", "diagram-linkage": "linkage", "diagram-sankey": "sankey",
+                    "diagram-heatmap": "heatmap", "diagram-timeline": "timeline",
+                    "fp-3d-analysis-diagram": "radar", "fp-correlation-analyst": "linkage",
+                    "cls-ui-telemetry": "sankey", "fp-triage-workflow": "timeline"}
+
+THEME_CSS = r"""<style>
+:root{--accent:@accent@;--accent2:@accent2@}
+body:before{background:
+ radial-gradient(38% 34% at @x@% 20%,@glow@,transparent 70%),
+ radial-gradient(36% 32% at @y@% 12%,@glow2@,transparent 70%),
+ radial-gradient(40% 40% at @z@% 88%,@glow@,transparent 70%)}
+body:after{background-image:linear-gradient(@grid@ 1px,transparent 1px),linear-gradient(90deg,@grid@ 1px,transparent 1px);
+ background-size:@gridsize@px @gridsize@px}
+header.top{padding:@pad@px 34px 20px}
+header.top:after{background:linear-gradient(90deg,transparent,var(--accent),var(--accent2),transparent)}
+h1{font-size:@h1@px;letter-spacing:@ls@px;
+ background:linear-gradient(@angle@deg,#fff,var(--accent) 45%,var(--accent2) 78%,var(--accent));
+ -webkit-background-clip:text;background-clip:text;color:transparent;background-size:220% auto;
+ animation:shine 9s linear infinite}
+.pill{border-color:@line@;color:var(--accent);background:@glow@}
+button:hover,.chip:hover{border-color:var(--accent);color:var(--accent);box-shadow:0 6px 18px @glow@}
+button.on{color:var(--accent);border-color:var(--accent)}
+.kpis{grid-template-columns:repeat(auto-fit,minmax(@kpi@px,1fr))}
+.kpi:before{background:linear-gradient(115deg,transparent 30%,@glow@ 50%,transparent 70%)}
+.kpi .n{color:var(--accent);text-shadow:0 0 18px @glow@}
+section.panel{border-radius:@radius@px;border-color:@line@}
+section.panel h2:before{background:linear-gradient(var(--accent),var(--accent2));box-shadow:0 0 12px @glow@}
+.fill{background:linear-gradient(90deg,var(--accent2),var(--accent));box-shadow:0 0 14px @glow@}
+.arrow:before{background:repeating-linear-gradient(90deg,var(--accent) 0 6px,transparent 6px 11px)}
+.arrow{color:var(--accent)}
+.tag,.barrow .val,a{color:var(--accent)}
+.inspector{border-left-color:var(--accent)}
+.tli:before{background:var(--accent);box-shadow:0 0 14px var(--accent)}
+.sig{position:absolute;right:26px;top:18px;width:104px;height:104px;pointer-events:none;opacity:.85;border-radius:50%}
+.sig:after{content:"";position:absolute}
+body[data-signature="radar"] .sig{border:1px solid @line@;
+ background:repeating-radial-gradient(circle,transparent 0 15px,@grid@ 15px 16px)}
+body[data-signature="radar"] .sig:after{inset:0;border-radius:50%;
+ background:conic-gradient(from 0deg,@glow@,transparent 32%);animation:sig-sweep 3.4s linear infinite}
+@keyframes sig-sweep{to{transform:rotate(360deg)}}
+body[data-signature="linkage"] .sig{border:1px dashed var(--accent);animation:sig-orbit 9s linear infinite}
+body[data-signature="linkage"] .sig:after{left:48px;top:-6px;width:9px;height:9px;border-radius:50%;
+ background:var(--accent);box-shadow:0 0 14px var(--accent),-44px 52px 0 var(--accent2),44px 52px 0 var(--accent)}
+@keyframes sig-orbit{to{transform:rotate(360deg)}}
+body[data-signature="sankey"] .sig{border-radius:12px;border:1px solid @line@;
+ background:linear-gradient(110deg,transparent 20%,@glow@ 42%,var(--accent2) 50%,@glow@ 58%,transparent 80%);
+ background-size:250% 100%;animation:sig-ribbon 4.5s linear infinite}
+@keyframes sig-ribbon{to{background-position:-250% 0}}
+body[data-signature="heatmap"] .sig{border-radius:10px;border:1px solid @line@;
+ background-image:repeating-linear-gradient(0deg,@glow@ 0 1px,transparent 1px 18px),
+ repeating-linear-gradient(90deg,@glow@ 0 1px,transparent 1px 18px);animation:sig-pulse 3.2s ease-in-out infinite alternate}
+@keyframes sig-pulse{from{opacity:.3;filter:hue-rotate(0deg)}to{opacity:.95;filter:hue-rotate(35deg)}}
+body[data-signature="timeline"] .sig{border-radius:10px;
+ background:repeating-linear-gradient(90deg,var(--accent) 0 6px,transparent 6px 14px);
+ mask-image:linear-gradient(#000,transparent);transform-origin:bottom;
+ animation:sig-cascade 3.6s ease-in-out infinite alternate}
+@keyframes sig-cascade{from{transform:scaleY(.35)}to{transform:scaleY(1)}}
+</style>"""
+
+
+def theme_for(skill: str, theme: str = "") -> tuple[str, str, str]:
+    """Return (signature, badge label, injected CSS) with a unique hue per report."""
+    seed = zlib.crc32((skill or "report").encode("utf-8"))
+    signature = theme if theme in SIGNATURE_ORDER else SKILL_SIGNATURES.get(skill)
+    if signature not in SIGNATURE_ORDER:
+        signature = SIGNATURE_ORDER[(seed >> 3) % len(SIGNATURE_ORDER)]
+    hue = seed % 360
+    accent, accent2 = f"hsl({hue} 85% 68%)", f"hsl({(hue + 52) % 360} 82% 70%)"
+    glow, glow2 = f"hsla({hue} 90% 62% / .20)", f"hsla({(hue + 52) % 360} 90% 62% / .18)"
+    css = THEME_CSS
+    for key, value in {
+        "@accent@": accent, "@accent2@": accent2, "@glow@": glow, "@glow2@": glow2,
+        "@grid@": f"hsla({hue} 80% 65% / .07)", "@line@": f"hsla({hue} 70% 62% / .42)",
+        "@x@": str(12 + seed % 24), "@y@": str(62 + (seed >> 5) % 24),
+        "@z@": str(38 + (seed >> 9) % 30), "@gridsize@": str(34 + (seed >> 2) % 6 * 4),
+        "@pad@": str(22 + (seed >> 6) % 3 * 6), "@h1@": str(22 + (seed >> 4) % 4 * 2),
+        "@ls@": f"{(seed >> 7) % 5 / 10:.1f}", "@angle@": str(84 + (seed >> 8) % 5 * 4),
+        "@kpi@": str(156 + (seed >> 10) % 5 * 8), "@radius@": str(12 + (seed >> 11) % 4 * 2),
+    }.items():
+        css = css.replace(key, value)
+    return signature, SIGNATURE_LABELS[signature], css
 
 
 def esc(value) -> str:
@@ -224,7 +313,8 @@ class Report:
 
     def __init__(self, slug: str, title: str, subtitle: str, *, skill: str = "", stage: str | int = "",
                  badges: list[tuple[str, str]] | None = None, kpis: list[tuple[str, str, str]] | None = None,
-                 payload: dict | None = None, siblings: list[dict] | None = None):
+                 payload: dict | None = None, siblings: list[dict] | None = None, theme: str = ""):
+        self.theme = theme
         self.slug = slug
         self.title = title
         self.subtitle = subtitle
@@ -518,15 +608,17 @@ class Report:
                        f'<div class="d">{esc(d)}</div></div>' for n, l, d in self.kpis)
         nav = "".join(f'<a class="chip" href="{esc(s["file"])}">{esc(s["label"])}</a>' for s in self.siblings[:12])
         meta = f"skill: {self.skill} · generated: {self.generated_at} · source: local dataset / regenerated flow outputs"
+        signature, label, theme_css = theme_for(self.skill or self.slug, self.theme)
         doc = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{esc(self.title)} · sec-event-mcp</title><style>{CSS}</style></head><body>
-<header class="top"><h1>{esc(self.title)}</h1><div class="sub">{esc(self.subtitle)}</div>
+<title>{esc(self.title)} · sec-event-mcp</title><style>{CSS}</style>{theme_css}</head>
+<body data-signature="{signature}" class="focus">
+<header class="top"><div class="sig" aria-hidden="true"></div><h1>{esc(self.title)}</h1><div class="sub">{esc(self.subtitle)}</div>
 <div class="sub">{esc(meta)}</div><div class="badges"><span class="pill">HTML REPORT</span>
 {('<span class="pill b">STAGE ' + esc(self.stage) + '</span>') if self.stage != "" else ''}
-{badges}</div></header>
+{badges}<span class="pill a">{label}</span></div></header>
 <div class="bar"><button id="motion" class="on">Effects on</button><button id="replay">Replay</button>
-<button id="focus">Focus diagrams</button><button id="reset">Reset</button>
+<button id="focus" class="on">Show details</button><button id="reset">Reset</button>
 <a class="chip" href="gallery.html">Gallery</a>{nav}</div>
 <main><div class="kpis">{kpis}</div>{''.join(self.sections)}</main>
 <div class="inspector" id="inspector"><h3 id="ititle"></h3>

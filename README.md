@@ -408,6 +408,16 @@ also carries **Replay** (restart every animation), **Focus diagrams** (hide the
 detail panels and leave only the diagram sections), **Effects on/off** and
 **Reset**.
 
+Every report drops the standard one-size-fits-all template: `theme_for()` in
+`sec_event_mcp/html_report.py` derives a unique accent hue and header/panel
+geometry from the skill name, plus one of five distinct CSS signature animations
+— `RADAR SWEEP` (rotating sweep over rings), `LINK ORBIT` (orbiting nodes),
+`RIBBON SHIMMER` (flowing ribbon), `MATRIX PULSE` (grid pulse) and `TIME CASCADE`
+(cascade bars). Replay restarts the signature, Focus diagrams hides it and the
+detail panels, and Effects on/off honors `prefers-reduced-motion`. The five
+diagram reports each get their own signature; the four expert reports are pinned
+to four different ones. All CSS is inline and offline.
+
 | New analysis skill | HTML report | What it shows |
 | --- | --- | --- |
 | `log-malware-analysis` | `results/log-malware-analysis.html` | Malware scenario families, indicator language, tactic matrix, scenario→technique graph, evidence cards |
@@ -457,7 +467,8 @@ the WorkBuddy skill store**. For the live demonstration, 24 one-time automations
 named `demo-skill-<skill>` each bind exactly one skill and rerun it individually;
 each run reports its KPIs, diagrams, references and one concrete `uid` example.
 Those 24 one-time tasks were later consolidated into the five diagram tasks
-described below (the old rows are soft-deleted, their results kept).
+described below (the old rows are soft-deleted, their results kept). Only the
+four expert skills keep individual tasks, described after that section.
 
 ### Five consolidated diagram reports and auto-run tasks
 
@@ -480,12 +491,19 @@ python3 -m http.server 8933 --directory results        # open http://127.0.0.1:8
 | 4 | `heatmap` | `results/diagram-heatmap.html` | Verdict × scenario false-positive heatmap | 5 |
 | 5 | `timeline` | `results/diagram-timeline.html` | Ordered incident steps with a replayable detonation tail | 4 |
 
-Each report has exactly one `data-kind="diagram"` section; the four remaining
-sections are provenance/checkup detail that **Focus diagrams** hides. The index
-`results/diagram_reports.json` records the five types, their 24 unique skills (no
-duplicates) and the four controls; `results/diagram_<type>.json` holds the
-diagram's data. Reports are self-contained and offline, with no external scripts
-or stylesheets.
+Each report contains **only three clickable chart sections**, with no provenance
+table, checkup list or JSON dump: the primary diagram, a **clickable
+user-perspective scenario flow** (`source → DB → app → affected → trace`, stepping
+through one real event's `uid`, connector, source IP, store, panel route, host and
+scenario), and a second different chart type (`bars`, `donut`, `matrix`,
+`timeline` or `heatmap`) so no report repeats another family's visuals. Clicking
+any node, bar, chip, cell or ribbon opens the inspector with its exact fields.
+**Focus diagrams** is on by default (the button reads `Show details`), which hides
+the decorative aurora/grid gradients and leaves only the diagrams and KPIs.
+`results/diagram_reports.json` keeps the five types, their 24 unique skills (no
+duplicates) and the four controls; `results/diagram_<type>.json` holds the data
+that used to be printed as a detail panel. Reports are self-contained and
+offline, with no external scripts or stylesheets.
 
 The five **auto-run** WorkBuddy automations live in their own space/folder
 `sec-event-mcp-5-diagrams` (`/Users/tencent/WorkBuddy/spaces/sec-event-mcp-5-diagrams`),
@@ -496,6 +514,32 @@ KPIs, the four controls and one "How it's done" flow diagram of the five task
 names; it guards `uid` vs `cursor_id`, never prints credentials and stops with a
 one-line note if results are missing or the panel is unreachable. `index.md` in
 that folder lists all five.
+
+### Individual expert tasks (creative signatures)
+
+Only the four expert skills get separate individual auto-run tasks, in their own
+space/folder `sec-event-mcp-expert-skills`
+(`/Users/tencent/WorkBuddy/spaces/sec-event-mcp-expert-skills`). Each task is
+named `expert-auto-<skill>`, has its own working directory, its own
+`<skill>.prompt.md`, a distinct one-time schedule, and binds just that one skill:
+
+| Expert skill | Signature | Report | Script |
+| --- | --- | --- | --- |
+| `fp-3d-analysis-diagram` | `RADAR SWEEP` | `results/fp-3d-analysis-diagram.html` | `scripts/draw_3d.py` |
+| `fp-correlation-analyst` | `LINK ORBIT` | `results/fp-correlation-analyst.html` | `scripts/correlate.py` |
+| `cls-ui-telemetry` | `RIBBON SHIMMER` | `results/cls-ui-telemetry.html` | `scripts/render_html.py` |
+| `fp-triage-workflow` | `TIME CASCADE` | `results/fp-triage-workflow.html` | `scripts/triage.py` |
+
+Each prompt runs only that skill's script plus
+`python3 -m sec_event_mcp.report_views`, then reports the KPIs, the creative
+signature animation, the accent and the four controls. Each expert report also
+opens with a clickable user-perspective scenario graph (user → source → DB → app
+→ affected → trace) built from a real event, so the demo shows where the source,
+data store and app are and traces the `uid` back to its connector and source IP. It asks for one
+"How it's done" flow diagram of the four task names and keeps the same `uid` vs
+`cursor_id`, no-credentials and stop-with-one-line-note guardrails. `index.md`
+in that folder lists all four; the five consolidated diagram tasks and reports
+remain in place.
 
 ### Internet reference data for every risk and binary
 

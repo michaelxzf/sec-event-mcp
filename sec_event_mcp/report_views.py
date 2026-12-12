@@ -87,6 +87,31 @@ def _bars_from(mapping: dict, value=lambda v: v):
             for k, v in mapping.items() if isinstance(v, (int, float))]
 
 
+def _scenario_graph(r: Report, ctx: dict) -> None:
+    """One real event from the user's perspective: source, DB, app, affected, trace."""
+    e = next((x for x in ctx["norm"] if x["user"] and x["host"] and x["verdict"] == "false_positive"),
+             ctx["norm"][0])
+    nodes = [
+        {"id": "user", "group": "user", "label": e["user"], "weight": 1,
+         "uid": e["uid"], "action": e["action"], "verdict": e["verdict"]},
+        {"id": "source", "group": "source", "label": e["connector"], "weight": 2,
+         "src_ip": e["src_ip"], "dst_ip": e["dst_ip"], "connector": e["connector"]},
+        {"id": "db", "group": "db", "label": "data/*.jsonl", "weight": 2,
+         "source": ctx["source"], "outputs": "results/*.json + CLS topic"},
+        {"id": "app", "group": "app", "label": "control panel", "weight": 2,
+         "api": "/api/events · /api/cls/mcp/query", "auth": "Basic / session"},
+        {"id": "affected", "group": "affected", "label": e["host"], "weight": 2,
+         "scenario": e["scenario"], "technique": e["technique"], "user": e["user"]},
+        {"id": "trace", "group": "trace", "label": e["uid"][-10:], "weight": 1,
+         "uid": e["uid"], "trace": f"uid → {e['connector']} → {e['src_ip']}"},
+    ]
+    edges = [{"source": a, "target": b, "weight": 1}
+             for a, b in (("user", "source"), ("source", "db"), ("db", "app"),
+                          ("app", "affected"), ("affected", "trace"), ("trace", "source"))]
+    r.graph(nodes, edges, "User-perspective scenario · source → DB → app → affected → trace",
+            "Click a node to inspect its fields; the closing link traces the uid back to its source")
+
+
 def build_stage(skill: str, ctx: dict, all_entries: list[dict]) -> Report:
     spec = next(s for s in logflow.STAGES if s["skill"] == skill)
     stage = spec["stage"]
@@ -242,6 +267,7 @@ STAGE_SECTIONS = {
 def build_expert(skill: str, ctx: dict, all_entries: list[dict]) -> Report:
     title, desc, _ = EXPERT_META[skill]
     r = Report(skill, title, desc, skill=skill, badges=[("EXPERT SKILL", "v")], siblings=_siblings(skill, all_entries))
+    _scenario_graph(r, ctx)
     if skill == "fp-correlation-analyst":
         corr = ctx["corr"]
         summary = corr.get("summary", {})

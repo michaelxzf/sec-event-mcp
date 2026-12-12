@@ -68,18 +68,64 @@ def base(key: str, kpis: list[tuple]) -> Report:
     g = GROUPS[key]
     return Report(f"diagram-{key}", g["title"], g["subtitle"], skill=f"diagram-{key}",
                   badges=[(f"DIAGRAM {ORDER.index(key) + 1}/5", "v"), ("5 AUTO RUN", "b")],
-                  kpis=kpis, siblings=siblings())
+                  kpis=kpis, siblings=siblings(), theme=key)
 
 
-def common(r: Report, key: str, payload: dict) -> Report:
-    g = GROUPS[key]
-    r.table(["#", "Consolidated skill"], [[i, s] for i, s in enumerate(g["skills"], 1)],
-            "Skills consolidated here", "Hidden by Focus diagrams; shown for provenance")
-    r.checks([{"status": "PASS", "text": f"One {key} diagram, no duplicate chart types in this report"},
-              {"status": "OK", "text": "Replay re-runs every animation; Focus diagrams hides decorative effects and detail panels"},
-              {"status": "OK", "text": "Self-contained, offline, deterministic; no credentials printed"}],
-             "Diagram checkup")
-    r.json(payload)
+SECONDARY = {"radar": "bars", "linkage": "donut", "sankey": "matrix",
+             "heatmap": "timeline", "timeline": "heatmap"}
+
+
+def scenario(r: Report, ctx) -> Report:
+    """One real event from the user's perspective, traced back to its source."""
+    e = next((x for x in ctx["norm"] if x["user"] and x["host"] and x["verdict"] == "false_positive"),
+             ctx["norm"][0])
+    r.flow([{"title": "User perspective", "metric": e["user"], "detail": f"{e['action']} · {e['verdict']}"},
+            {"title": "Source", "metric": e["connector"], "detail": f"{e['src_ip']} → {e['dst_ip']}"},
+            {"title": "DB / store", "metric": "data/*.jsonl", "detail": f"{ctx['source']} · results/*.json"},
+            {"title": "App", "metric": "web control panel", "detail": "authenticated /api/events and /api/cls/mcp/query"},
+            {"title": "Affected", "metric": e["host"], "detail": f"{e['scenario']} · {e['technique']}"},
+            {"title": "Trace source", "metric": e["uid"], "detail": f"uid → {e['connector']} → {e['src_ip']}"}],
+           "User-perspective scenario · source → DB → app → affected → trace",
+           "One real event traced end to end; click any step to inspect its fields")
+    return r
+
+
+def secondary(r: Report, ctx, key: str) -> Report:
+    """A second, different clickable chart type for this report."""
+    norm = ctx["norm"]
+    kind = SECONDARY[key]
+    if kind == "bars":
+        c = Counter(e["connector"] for e in norm)
+        r.bars([{"label": k, "value": v, "detail": {"connector": k, "events": v}} for k, v in c.most_common()],
+               "Connector volume", "Click a bar for its exact event count")
+    elif kind == "donut":
+        c = Counter(e["verdict"] for e in norm)
+        r.donut([{"label": k, "value": v} for k, v in c.most_common()],
+                "Verdict split", "Click a segment for its exact event count")
+    elif kind == "matrix":
+        cols = [{"name": "Top scenarios", "chips": [{"label": s, "value": n} for s, n in
+                                                   Counter(e["scenario"] for e in norm).most_common(8)]},
+                {"name": "Top techniques", "chips": [{"label": t, "value": n} for t, n in
+                                                     Counter(e["technique"] for e in norm).most_common(8)]}]
+        r.matrix(cols, "Scenario and technique chips", "Click any chip to inspect it")
+    elif kind == "timeline":
+        ordered = sorted(norm, key=lambda e: e["ts_ms"])
+        buckets = [ordered[i:i + 25] for i in range(0, min(100, len(ordered)), 25)]
+        r.timeline([{"time": f"step {i:02d}", "title": Counter(e["scenario"] for e in b).most_common(1)[0][0],
+                     "body": f"{len(b)} events · {len(set(e['connector'] for e in b))} connectors"}
+                    for i, b in enumerate(buckets, 1)],
+                   "Event sequence", "Click a step to inspect its bucket")
+    elif kind == "heatmap":
+        rows = ["true_positive", "false_positive"]
+        cols = [s for s, _ in Counter(e["scenario"] for e in norm).most_common(5)]
+        cells = {(v, s): sum(1 for e in norm if e["verdict"] == v and e["scenario"] == s) for v in rows for s in cols}
+        r.heatmap(rows, cols, cells, "Verdict × scenario", "Click a cell for its exact value")
+    return r
+
+
+def common(r: Report, key: str, ctx) -> Report:
+    scenario(r, ctx)
+    secondary(r, ctx, key)
     return r
 
 
@@ -98,7 +144,7 @@ def radar(ctx) -> tuple[Report, dict]:
                        (len(GROUPS["radar"]["skills"]), "skills", "consolidated")])
     r.radar(axes, series, "Tactic radar by verdict",
             "Each axis is an observed ATT&CK tactic; the two polygons compare genuine and false-positive events")
-    return common(r, "radar", payload), payload
+    return r, payload
 
 
 def linkage(ctx) -> tuple[Report, dict]:
@@ -120,7 +166,7 @@ def linkage(ctx) -> tuple[Report, dict]:
                          (len(GROUPS["linkage"]["skills"]), "skills", "consolidated")])
     r.graph(nodes, edges, "Connector → scenario → technique linkage",
             "Animated links carry event counts; click a node to trace its edges, then Replay to watch them again")
-    return common(r, "linkage", payload), payload
+    return r, payload
 
 
 def sankey(ctx) -> tuple[Report, dict]:
@@ -142,7 +188,7 @@ def sankey(ctx) -> tuple[Report, dict]:
                         (len(GROUPS["sankey"]["skills"]), "skills", "consolidated")])
     r.sankey(layers, links, "Connector → scenario → destination ribbons",
              "Ribbon thickness is the number of log events on that path; click a ribbon for its exact count")
-    return common(r, "sankey", payload), payload
+    return r, payload
 
 
 def heatmap(ctx) -> tuple[Report, dict]:
@@ -158,7 +204,7 @@ def heatmap(ctx) -> tuple[Report, dict]:
                          (len(GROUPS["heatmap"]["skills"]), "skills", "consolidated")])
     r.heatmap(rows, cols, cells, "Verdict × scenario heatmap",
               "Cell intensity is event count; click a cell for its exact value")
-    return common(r, "heatmap", payload), payload
+    return r, payload
 
 
 def timeline(ctx) -> tuple[Report, dict]:
@@ -180,7 +226,7 @@ def timeline(ctx) -> tuple[Report, dict]:
                           (len(GROUPS["timeline"]["skills"]), "skills", "consolidated")])
     r.timeline(items, "Incident sequence and detonation replay",
                "Each step is a time-ordered bucket of real log events; click a step to inspect it")
-    return common(r, "timeline", payload), payload
+    return r, payload
 
 
 BUILDERS = {"radar": radar, "linkage": linkage, "sankey": sankey, "heatmap": heatmap, "timeline": timeline}
@@ -196,6 +242,7 @@ def main() -> None:
              "reports": [], "controls": ["Replay", "Focus diagrams", "Effects on/off", "Reset"]}
     for key in order:
         r, payload = BUILDERS[key](ctx)
+        common(r, key, ctx)
         p = r.write(RESULTS / f"diagram-{key}.html")
         (RESULTS / f"diagram_{key}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         index["reports"].append({"type": key, "file": p.name, "title": GROUPS[key]["title"],

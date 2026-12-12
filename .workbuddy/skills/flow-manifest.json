@@ -23,6 +23,13 @@
   "diagram_controls": ["Replay", "Focus diagrams", "Effects on/off", "Reset"],
   "diagram_auto_run_space": "sec-event-mcp-5-diagrams",
   "diagram_auto_run_tasks": ["diagram-auto-radar", "diagram-auto-linkage", "diagram-auto-sankey", "diagram-auto-heatmap", "diagram-auto-timeline"],
+  "report_signatures": ["RADAR SWEEP", "LINK ORBIT", "RIBBON SHIMMER", "MATRIX PULSE", "TIME CASCADE"],
+  "report_theme_helper": "sec_event_mcp/html_report.py:theme_for",
+  "report_focus_default": "on",
+  "scenario_trace": "source → DB → app → affected → trace",
+  "secondary_chart_types": ["bars", "donut", "matrix", "timeline", "heatmap"],
+  "expert_auto_run_space": "sec-event-mcp-expert-skills",
+  "expert_auto_run_tasks": ["expert-auto-fp-3d-analysis-diagram", "expert-auto-fp-correlation-analyst", "expert-auto-cls-ui-telemetry", "expert-auto-fp-triage-workflow"],
   "analysis_views": [
     "log-malware-analysis", "log-mitre-attack-flow", "log-ai-security-analysis",
     "log-false-positive-checkup", "log-hourly-high-relevance",
